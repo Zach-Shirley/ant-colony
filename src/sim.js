@@ -66,6 +66,10 @@
     { id: 'army', name: 'Standing Army', desc: 'Have 50 soldiers.' },
     { id: 'scouts', name: 'Pathfinders', desc: 'Have 30 scouts.' },
     { id: 'away', name: 'Welcome Back', desc: 'Come back to a colony that kept working.' },
+    { id: 'swarm', name: 'Weathered the Swarm', desc: 'Outlast an army ant swarm.' },
+    { id: 'swarmKill', name: 'Swarm Breaker', desc: 'Kill 100 army ants.' },
+    { id: 'flight', name: 'Nuptial Flight', desc: 'Send winged queens to found a daughter colony.' },
+    { id: 'dynasty', name: 'Dynasty', desc: 'Found five daughter colonies.' },
   ];
 
   const GOALS = [
@@ -81,8 +85,11 @@
     { text: 'Raise 25 soldiers (Colony, egg mix).', check: s => s.roleCount[R_S] >= 25, prog: s => [s.roleCount[R_S], 25] },
     { text: 'Destroy the Rival Hill (Colony, Attack).', check: s => !s.rival.alive, prog: s => [s.rival.alive ? 0 : 1, 1] },
     { text: 'Open the Picnic Blanket.', check: s => s.unlocked[3], prog: s => [s.unlocked[3] ? 1 : 0, 1] },
+    { text: 'Outlast an army ant swarm. Fight it, or seal the nest.', check: s => s.stats.swarms >= 1, prog: s => [s.stats.swarms, 1] },
     { text: 'Reach 500 ants.', check: s => s.n >= 500, prog: s => [s.n, 500] },
+    { text: 'Send a nuptial flight (Colony, spring or summer).', check: s => s.daughters >= 1, prog: s => [s.daughters, 1] },
     { text: 'Reach 1,000 ants.', check: s => s.n >= 1000, prog: s => [s.n, 1000] },
+    { text: 'Found five daughter colonies.', check: s => s.daughters >= 5, prog: s => [s.daughters, 5] },
     { text: 'Your colony thrives. Keep it growing!', check: () => false, prog: s => [s.n, s.n] },
   ];
 
@@ -113,7 +120,8 @@
       roleCount: [0, 0, 0], stCount: new Int32Array(9), diggers: 0,
       zoneDug: [0, 0, 0, 0, 0], tunnels: 0, chamberCells: 0, housing: 0, storeCap: 0, broodCap: 0, markedCount: 0, frontier: false,
       entrances: [], dirty: true, changed: [],
-      stats: { delivered: 0, dug: 0, fungus: 0, spiders: 0, winters: 0, raidsBeaten: 0, peak: 0, born: 0, died: 0, years: 0 },
+      stats: { delivered: 0, dug: 0, fungus: 0, spiders: 0, winters: 0, raidsBeaten: 0, peak: 0, born: 0, died: 0, years: 0, swarms: 0, armyKills: 0 },
+      swarm: null, swarmNext: 0, swarmCount: 0, sealed: false, daughters: 0,
       ach: {}, goal: 0, events: [], incomeEMA: 0, incomeAcc: 0, secAcc: 0, season: 0, lastSeason: 0, rainFloodedChamber: false,
     };
     for (const u of UPGRADES) s.up[u.id] = 0;
@@ -410,7 +418,7 @@
     return false;
   }
 
-  function canForage(s) { return s.season !== 3 && !s.rain && s.entrances.length > 0; }
+  function canForage(s) { return s.season !== 3 && !s.rain && !s.sealed && s.entrances.length > 0; }
   function threats(s) { return s.enemies.length > 0; }
 
   function addPile(s, type, x, y, amt) {
@@ -473,7 +481,7 @@
     for (let i = 0; i < s.n; i++) { cnt[s.st[i]]++; rc[s.role[i]]++; if (s.st[i] === S_DIG) diggers++; if (s.st[i] !== S_IDLE && s.st[i] !== S_DIG && s.st[i] !== S_CARRYIN) out[s.role[i]]++; }
     s.roleCount = rc; s.diggers = diggers; s.outCount = out;
     const forage = canForage(s);
-    const surfaceThreat = s.enemies.some(e => e.k !== 2);
+    const surfaceThreat = !s.sealed && s.enemies.some(e => e.k !== 2);
     const maxDig = s.frontier ? Math.min(s.markedCount, 2 + Math.floor(rc[R_W] * 0.3)) : 0;
 
     for (let i = 0; i < s.n; i++) {
@@ -491,7 +499,7 @@
           wanderUnder(s, i, spd);
           if (s.at[i] > 1.2 && s.rand() < 0.05) {
             s.at[i] = 0;
-            if (s.attack && role === R_S) { s.st[i] = S_OUT; break; }
+            if (s.attack && s.cv[i] === -1) { s.st[i] = S_OUT; break; }
             if (role === R_W) {
               if (diggers < maxDig && s.dDig[(s.ay[i] | 0) * W + (s.ax[i] | 0)] >= 0) { s.st[i] = S_DIG; diggers++; }
               else if (forage && out[R_W] < rc[R_W] * 0.8) { s.st[i] = S_OUT; out[R_W]++; }
@@ -505,12 +513,12 @@
           break;
         }
         case S_OUT: {
-          if (!s.entrances.length) { s.st[i] = S_IDLE; break; }
+          if (!s.entrances.length || s.sealed) { s.st[i] = S_IDLE; break; }
           if (followField(s, i, s.dEnt, spd)) {
             const cx = s.ax[i] | 0;
             s.under[i] = 0; s.ay[i] = SURF - 0.55; s.ax[i] = cx + 0.5;
             s.aa[i] = -Math.PI / 2 + (s.rand() - 0.5) * 2.4; s.at[i] = 0;
-            s.st[i] = role === R_S ? (s.attack ? S_RAID : S_GUARD) : S_SEARCH;
+            s.st[i] = role === R_S ? (s.attack && s.cv[i] === -1 ? S_RAID : S_GUARD) : S_SEARCH;
           }
           break;
         }
@@ -606,13 +614,13 @@
           break;
         }
         case S_RAID: {
-          if (!s.attack || !s.rival.alive) { s.st[i] = S_HOME; break; }
+          if (!s.attack || !s.rival.alive) { s.st[i] = S_HOME; s.cv[i] = 0; break; }
           let best = null, bd = 6;
           for (const en of s.enemies) { if (en.k !== 1 && en.k !== 2) continue; const d = Math.hypot(en.x - s.ax[i], en.y - s.ay[i]); if (d < bd) { bd = d; best = en; } }
           const tx = best ? best.x : MOUND.x, ty = best ? best.y : MOUND.y;
           const d = Math.hypot(tx - s.ax[i], ty - s.ay[i]);
           if (d > 0.7) { headToward(s, i, tx, ty, 0.35); s.aa[i] += (s.rand() - 0.5) * 0.3; stepSurface(s, i, spd, true); }
-          if (!best && Math.hypot(MOUND.x - s.ax[i], MOUND.y - s.ay[i]) < 2.2) {
+          if (Math.hypot(MOUND.x - s.ax[i], MOUND.y - s.ay[i]) < 2.4) {
             s.rival.hp -= 1.2 * (1 + 0.3 * s.up.armor) * DT;
           }
           break;
@@ -676,7 +684,7 @@
     const reserve = 3 + (s.upkeep || 0) * 30 + s.reserve * s.storeCap;
     if (s.food < EGG_COST[r] + reserve) return;
     // don't grow into starvation: pause while the colony eats more than it brings in
-    if (s.n > 30 && s.incomeEMA < (s.upkeep || 0) * 1.05 && s.food < s.storeCap * 0.5 && !s.rain) return;
+    if (s.n > 30 && Math.max(s.incomeEMA, s.goodEMA || 0) < (s.upkeep || 0) * 1.05 && s.food < s.storeCap * 0.5 && !s.rain) return;
     s.food -= EGG_COST[r]; s.layT = 0;
     s.brood.push({ r, t: 0 });
   }
@@ -708,6 +716,8 @@
     } else s.starveT = 0;
     // a lone queen lives off her wing muscles
     if (s.n < 3 && s.food < 15) s.food += 0.15 * DT;
+    // daughter colonies send food home
+    if (s.daughters) { const add = tribute(s) / 60 * DT; s.food = Math.min(s.storeCap, s.food + add); s.incomeAcc += add; }
     // food spawning
     if (s.season !== 3) {
       const mult = s.season === 1 ? 1.35 : 1;
@@ -774,6 +784,7 @@
 
   function enemiesStep(s) {
     const year = s.year;
+    swarmStep(s);
     // spiders in late spring to autumn
     if (s.season === 1 || (s.season === 2 && s.time % SEASON_LEN < 60)) {
       if (s.time > s.nextSpider) {
@@ -803,10 +814,14 @@
         s.rival.defT = 0;
         s.enemies.push({ k: 2, x: MOUND.x + (s.rand() - 0.5) * 2, y: MOUND.y + (s.rand() - 0.5) * 2, hp: 8 + 2 * year, mhp: 8 + 2 * year, a: 0, cd: 0 });
       }
+      s.attackT = (s.attackT || 0) + DT;
+      let wave = 0; for (let i = 0; i < s.n; i++) if (s.cv[i] === -1) wave++;
+      s.attackers = wave;
       if (s.rival.hp <= 0) conquer(s);
-      if (s.roleCount[R_S] === 0) { s.attack = false; s.events.push({ type: 'raidFail', msg: 'Your army fell. The attack is over.' }); }
+      else if (wave === 0) { s.attack = false; s.events.push({ type: 'raidFail', msg: 'Your army fell. The attack is over.' }); }
+      else if (s.attackT > 120) { recall(s); s.events.push({ type: 'raidFail', msg: `The siege stalled. ${wave} soldiers fall back.` }); }
     } else if (s.rival.alive) {
-      s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 5 * DT);
+      s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 2 * DT);
     }
     const armor = 1 + 0.3 * s.up.armor;
     for (let k = s.enemies.length - 1; k >= 0; k--) {
@@ -823,11 +838,13 @@
       if (e.hp <= 0) {
         s.enemies.splice(k, 1);
         if (e.k === 0) { s.stats.spiders++; addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, e.y | 0), 30); s.events.push({ type: 'kill', msg: 'Spider killed! Its body is food now.' }); }
+        else if (e.k === 3) { s.stats.armyKills++; if ((s.stats.armyKills & 3) === 0) addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, Math.max(0, e.y | 0)), 6); }
         else if (e.k === 1) { if (s.raidActive) s.raidActive.left--; if (e.carry) s.food = Math.min(s.storeCap, s.food + e.carry); addPile(s, 'protein', Math.max(0, e.x | 0), Math.min(SURF - 2, e.y | 0), 2); checkRaidEnd(s); }
         continue;
       }
       if (e.k === 0) spiderStep(s, e, target, td);
       else if (e.k === 1) raiderStep(s, e, target, td, k);
+      else if (e.k === 3) armyStep(s, e, target, td);
       else defenderStep(s, e, target, td);
       if (e.gone) { s.enemies.splice(k, 1); if (e.k === 1 && s.raidActive) { s.raidActive.left--; checkRaidEnd(s); } }
     }
@@ -902,8 +919,10 @@
   }
   function conquer(s) {
     s.rival.alive = false; s.attack = false; s.unlocked[4] = true; s.dirty = true;
+    for (let i = 0; i < s.n; i++) if (s.cv[i] === -1) s.cv[i] = 0;
     s.enemies = s.enemies.filter(e => e.k === 0);
     s.raidActive = null;
+    s.swarmNext = s.time + SEASON_LEN * 1.5;
     s.food = Math.min(s.storeCap, s.food + 1500);
     addPile(s, 'protein', MOUND.x | 0, MOUND.y | 0, 200);
     unlock(s, 'conquer');
@@ -928,6 +947,10 @@
     if (s.n >= 1000) unlock(s, 'pop1000');
     if (st.spiders >= 1) unlock(s, 'spider');
     if (st.spiders >= 10) unlock(s, 'spider10');
+    if (st.swarms >= 1) unlock(s, 'swarm');
+    if (st.armyKills >= 100) unlock(s, 'swarmKill');
+    if (s.daughters >= 1) unlock(s, 'flight');
+    if (s.daughters >= 5) unlock(s, 'dynasty');
     if (st.winters >= 1) unlock(s, 'winter');
     if (st.winters >= 5) unlock(s, 'winter5');
     if (s.unlocked[1] && s.unlocked[2] && s.unlocked[3]) unlock(s, 'explorer');
@@ -998,12 +1021,76 @@
   }
   function startAttack(s) {
     if (!s.rival.alive || s.roleCount[R_S] < 15) return false;
-    s.attack = true; s.rival.defT = 0;
-    for (let i = 0; i < s.n; i++) if (s.role[i] === R_S) { if (s.st[i] === S_GUARD) s.st[i] = S_RAID; else if (s.under[i]) s.st[i] = S_OUT; }
+    s.attack = true; s.rival.defT = 0; s.attackT = 0;
+    for (let i = 0; i < s.n; i++) if (s.role[i] === R_S) { s.cv[i] = -1; if (s.st[i] === S_GUARD) s.st[i] = S_RAID; else if (s.under[i]) s.st[i] = S_OUT; }
     s.events.push({ type: 'attack', msg: 'Your soldiers march on the Rival Hill!' });
     return true;
   }
-  function recall(s) { s.attack = false; }
+  function recall(s) { s.attack = false; for (let i = 0; i < s.n; i++) if (s.cv[i] === -1) s.cv[i] = 0; }
+
+  // ---------- late game: army ant swarms and nuptial flights ----------
+  function swarmStep(s) {
+    if (s.rival.alive) return;
+    if (!s.swarmNext) s.swarmNext = s.time + SEASON_LEN;
+    if (!s.swarm && s.season !== 3 && s.time > s.swarmNext - 15 && !s.swarmWarned) {
+      s.swarmWarned = true; s.swarmDir = s.rand() < 0.5 ? 1 : -1;
+      s.events.push({ type: 'swarmWarn', msg: `An army ant swarm is coming from the ${s.swarmDir > 0 ? 'west' : 'east'}! Fight it, or seal the nest.` });
+    }
+    if (!s.swarm && s.swarmWarned && s.time > s.swarmNext) {
+      const size = Math.min(80, 20 + 8 * s.swarmCount + 2 * s.year), hp = 10 + s.year;
+      const dir = s.swarmDir || 1;
+      for (let k = 0; k < size; k++) {
+        const y = 3 + s.rand() * (SURF - 7);
+        s.enemies.push({ k: 3, x: dir > 0 ? 0.5 : W - 0.5, y, hp, mhp: hp, a: dir > 0 ? 0 : Math.PI, cd: 0, dir, wait: (k % 20) * 0.5 + Math.floor(k / 20) * 4, ph: s.rand() * 6 });
+      }
+      s.swarm = { size, lost: 0 }; s.swarmCount++; s.swarmWarned = false;
+      s.events.push({ type: 'swarm', msg: 'The swarm is here!' });
+    }
+    if (s.swarm && !s.enemies.some(e => e.k === 3)) {
+      s.stats.swarms++;
+      s.events.push({ type: 'swarmEnd', msg: s.sealed ? 'The swarm has passed. The nest is open again.' : 'The swarm has passed.' });
+      s.swarm = null; s.sealed = false;
+      s.swarmNext = s.time + SEASON_LEN * (2 + s.rand());
+    }
+  }
+  function armyStep(s, e, target, td) {
+    e.cd -= DT;
+    e.life = (e.life || 0) + DT;
+    if (e.life > 100) { e.gone = true; return; }
+    if (target >= 0 && td < 0.9 && e.cd <= 0) { s.hp[target] -= 3; e.cd = 1; if (s.hp[target] <= 0) killAnt(s, target); }
+    // march across the meadow in a wavy front
+    e.ph += DT * 1.3;
+    const want = (e.dir > 0 ? 0 : Math.PI) + Math.sin(e.ph) * 0.6;
+    e.a += angDiff(e.a, want) * 0.2;
+    moveEnemy(s, e, td < 0.9 ? 0.6 : 1.9, true);
+    // strip food piles on the way
+    for (const p of s.piles) if (Math.abs(p.x - e.x) < 1.5 && Math.abs(p.y - e.y) < 1.5) p.amt -= 1.5 * DT;
+    // an open entrance lets them in to grab brood or food
+    if (!s.sealed && e.y > SURF - 2.5) for (const x of s.entrances) {
+      if (Math.abs(x + 0.5 - e.x) < 0.9) {
+        if (s.brood.length) s.brood.pop(); else s.food = Math.max(0, s.food - 8);
+        if (s.swarm) s.swarm.lost++;
+        e.gone = true; break;
+      }
+    }
+    if (e.x <= 0.3 && e.dir < 0 || e.x >= W - 0.3 && e.dir > 0) e.gone = true;
+  }
+  function setSealed(s, on) {
+    if (on && !(s.swarm || s.swarmWarned)) return false;
+    s.sealed = !!on; return true;
+  }
+  function flightCost(s) { return Math.round(1200 * Math.pow(1.6, s.daughters)); }
+  function tribute(s) { let t = 0; for (let k = 0; k < s.daughters; k++) t += 25 * Math.pow(1.35, k); return t; }
+  function canFly(s) { return !s.rival.alive && s.season <= 1 && s.n >= 200 && s.food >= flightCost(s); }
+  function nuptialFlight(s) {
+    if (!canFly(s)) return false;
+    s.food -= flightCost(s);
+    // winged queens and their escorts leave
+    let left = 20; for (let i = s.n - 1; i >= 0 && left > 0; i--) if (s.role[i] === R_W && s.under[i]) { killAnt(s, i); s.stats.died--; left--; }
+    s.daughters++;
+    s.events.push({ type: 'flight', msg: `Winged queens take flight! Daughter colony #${s.daughters} will send food home.` });
+    return true;
+  }
 
   // ---------- save / load ----------
   function rle(arr) { let out = [], prev = arr[0], run = 0; for (let i = 0; i < arr.length; i++) { if (arr[i] === prev && run < 4000) run++; else { out.push(prev + ':' + run); prev = arr[i]; run = 1; } } out.push(prev + ':' + run); return out.join(','); }
@@ -1016,7 +1103,7 @@
       food: s.food, mulch: s.mulch, ants: rc, brood: s.brood.map(b => [b.r, Math.round(b.t)]),
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
-      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount,
+      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
@@ -1031,7 +1118,7 @@
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
     if (d.rival) { Object.assign(s.rival, d.rival); s.rival.mhp = Math.max(s.rival.mhp, 5000); }
-    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
+    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'swarmNext', 'swarmCount', 'daughters', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
     s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
@@ -1100,7 +1187,7 @@
     W, SURF, H, N, NS, GRASS, SOIL, CLAY, ROCK, TUN, STONE, Z_NONE, Z_QUEEN, Z_NURS, Z_STORE, Z_GARDEN,
     R_W, R_S, R_SC, S_IDLE, S_OUT, S_SEARCH, S_RETURN, S_CARRYIN, S_DIG, S_HOME, S_GUARD, S_RAID, MAXA, DT,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
-    create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall,
+    create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
     serialize, deserialize, offline, diggable, shapeChamber,
   };
   if (typeof module !== 'undefined') module.exports = G.AntSim;

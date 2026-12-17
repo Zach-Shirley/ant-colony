@@ -195,6 +195,8 @@
     if (s.rival.alive) drawMound(A.MOUND.x * C, A.MOUND.y * C, 26, '#3a2a22', true);
     // food piles
     for (const p of s.piles) drawPile(p);
+    for (let k = 0; k < s.daughters; k++) { const d = DAUGHTER_SPOTS[k % DAUGHTER_SPOTS.length]; drawMound(d[0] * C, d[1] * C, 7, '#9a6a40'); ctx.fillStyle = '#ffb347'; ctx.fillRect(d[0] * C - 0.5, d[1] * C - 10, 1, 6); ctx.fillRect(d[0] * C, d[1] * C - 10, 4, 2.5); }
+    drawFlight();
     // queen
     drawQueen();
     // ants
@@ -293,6 +295,24 @@
       ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, p.type === 'berry' ? 2.2 : 1.8, p.type === 'berry' ? 2.2 : 1.2, a, 0, 7); ctx.fill();
     }
   }
+  const DAUGHTER_SPOTS = [[70, 8], [24, 6], [88, 12], [6, 10], [40, 4], [58, 5], [76, 26], [20, 22], [92, 30], [10, 32]];
+  let flight = [];
+  function startFlight() {
+    const x = (s.entrances[0] != null ? s.entrances[0] : A.ENTRANCE_X) + 0.5;
+    flight = Array.from({ length: 36 }, (_, k) => ({ x: x * C + (Math.random() - 0.5) * 10, y: SURF * C, vx: (Math.random() - 0.5) * 30, vy: -20 - Math.random() * 40, t: -k * 0.08, q: k % 6 === 0 }));
+  }
+  function drawFlight() {
+    if (!flight.length) return;
+    const dt = 1 / 60;
+    for (const f of flight) {
+      f.t += dt; if (f.t < 0) continue;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.vx += Math.sin(f.t * 6 + f.y) * 2;
+      const wing = Math.sin(f.t * 40) * 2;
+      ctx.fillStyle = 'rgba(230,240,255,.7)'; ctx.fillRect(f.x - 3, f.y - 1 + wing * 0.3, 2.5, 1.2); ctx.fillRect(f.x + 0.5, f.y - 1 - wing * 0.3, 2.5, 1.2);
+      ctx.fillStyle = f.q ? '#c4532f' : '#7a2a18'; ctx.fillRect(f.x - 1, f.y - 1, f.q ? 3 : 2, f.q ? 3 : 2);
+    }
+    flight = flight.filter(f => f.y > -20);
+  }
   function drawQueen() {
     if (!s._qc || s._qk !== s.tunnels) {
       let sx = 0, sy = 0, n = 0;
@@ -383,6 +403,12 @@
       ctx.fillStyle = '#3a2c2a'; ctx.beginPath(); ctx.arc(x + Math.cos(e.a) * 2, y + Math.sin(e.a) * 2, 3.2, 0, 7); ctx.fill();
       ctx.fillStyle = '#d93a2a'; ctx.fillRect(x + Math.cos(e.a) * 3.5 - 1, y + Math.sin(e.a) * 3.5 - 1, 2, 2);
       hpBar(x, y - 10, e.hp / e.mhp, 16);
+    } else if (e.k === 3) {
+      drawAnt(x, y, e.a, '#5c2410', 1.25);
+      ctx.strokeStyle = '#2a0c04'; ctx.lineWidth = 0.6; ctx.beginPath();
+      const hx = x + Math.cos(e.a) * 2.6, hy = y + Math.sin(e.a) * 2.6;
+      ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(e.a - 0.6) * 1.8, hy + Math.sin(e.a - 0.6) * 1.8);
+      ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(e.a + 0.6) * 1.8, hy + Math.sin(e.a + 0.6) * 1.8); ctx.stroke();
     } else {
       drawAnt(x, y, e.a, '#141414', 1.1);
       if (e.carry) { ctx.fillStyle = '#e8c46a'; ctx.fillRect(x + Math.cos(e.a) * 3.8 - 1.2, y + Math.sin(e.a) * 3.8 - 1.2, 2.4, 2.4); }
@@ -560,6 +586,9 @@
     tq.push([msg, cls]);
     if (tq.length > 5) { const k = tq.findIndex(q => q[1] !== 'warn'); tq.splice(k >= 0 ? k : 0, 1); }
     pumpToasts();
+    const showSeal = !!(s.swarm || s.swarmWarned);
+    $('bSeal').classList.toggle('hidden', !showSeal);
+    if (showSeal) $('bSeal').textContent = s.sealed ? 'Open the nest' : 'Seal the nest';
   }
   function pumpToasts() {
     const box = $('toasts'), now = performance.now();
@@ -580,7 +609,7 @@
     if (!panel) return;
     const body = $('sheetBody');
     if (panel === 'colony') {
-      const sig = 'c' + Math.floor(s.food) + s.n + s.roleCount.join() + s.attack + s.rival.alive + s.brood.length;
+      const sig = 'c' + Math.floor(s.food) + s.n + s.roleCount.join() + s.attack + s.rival.alive + s.brood.length + s.season + s.daughters;
       if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
       $('sheetTitle').textContent = 'Colony';
       const rc = s.roleCount;
@@ -597,6 +626,7 @@
         <p class="help">The queen stops laying below this share of the store, so you can save up for the shop.</p>
         <div class="stats" id="cStats"></div>
         <h3>Rival Hill</h3><div id="cWar"></div>
+        <h3>Daughter colonies</h3><div id="cFlight"></div>
         <h3>View</h3>
         <div class="row"><div class="grow"><div class="t">Pheromone trails</div><div class="d">Gold leads to food, blue leads home.</div></div><button class="btn ghost" id="bTrails"></button></div>`;
         body.querySelectorAll('.mix input[data-r]').forEach(inp => {
@@ -617,9 +647,17 @@
         ['Mulch', `${fmt(s.mulch)}/${fmt(s.mulchCap)}`], ['Year', s.year], ['Born', fmt(s.stats.born)], ['Dug', fmt(s.stats.dug)],
       ];
       $('cStats').innerHTML = st.map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+      const fl = $('cFlight');
+      if (s.rival.alive) fl.innerHTML = `<div class="row"><div class="grow"><div class="t">Nuptial flight</div><div class="d">Conquer the Rival Hill first. Then, in spring or summer, winged queens can found daughter colonies that send food home.</div></div></div>`;
+      else {
+        const c = A.flightCost(s), ok = A.canFly(s);
+        const why = s.season > 1 ? 'Only in spring or summer.' : s.n < 200 ? 'Needs 200 ants.' : s.food < c ? `Needs ${fmt(c)} food${c > s.storeCap ? ' (dig more stores)' : ''}.` : '20 workers leave with the queens.';
+        fl.innerHTML = `<div class="row"><div class="grow"><div class="t">Nuptial flight · ${s.daughters} founded</div><div class="d">Tribute now ${fmt(A.tribute(s))}/min. ${why}</div></div><button class="btn" id="bFly" ${ok ? '' : 'disabled'}>${fmt(c)}</button></div>`;
+        $('bFly').onclick = () => { if (A.nuptialFlight(s)) { closeSheet(); cam.x = A.ENTRANCE_X * C; cam.y = (SURF - 8) * C; clampCam(); } };
+      }
       const war = $('cWar');
       if (!s.rival.alive) war.innerHTML = `<div class="row"><div class="grow"><div class="t">Conquered</div><div class="d">The Rival Hill is yours.</div></div></div>`;
-      else if (s.attack) { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack under way</div><div class="d">Nest health ${Math.ceil(s.rival.hp)}/${s.rival.mhp}</div></div><button class="btn ghost" id="bRecall">Recall</button></div>`; $('bRecall').onclick = () => { A.recall(s); renderPanel(true); }; }
+      else if (s.attack) { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack under way</div><div class="d">${s.attackers || 0} soldiers in the wave · nest health ${Math.ceil(s.rival.hp)}/${s.rival.mhp}</div></div><button class="btn ghost" id="bRecall">Recall</button></div>`; $('bRecall').onclick = () => { A.recall(s); renderPanel(true); }; }
       else { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack the Rival Hill</div><div class="d">Send every soldier. Needs 15 soldiers (you have ${rc[1]}). Nest health ${Math.ceil(s.rival.hp)}.</div></div><button class="btn" id="bAttack" ${rc[1] < 15 ? 'disabled' : ''}>Attack</button></div>`; $('bAttack').onclick = () => { if (A.startAttack(s)) { closeSheet(); cam.x = A.MOUND.x * C; cam.y = A.MOUND.y * C; clampCam(); } }; }
     } else if (panel === 'shop') {
       const sig = 's' + Math.floor(s.food) + s.n + JSON.stringify(s.up) + s.unlocked.join();
@@ -688,6 +726,9 @@
     $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
     if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
     pumpToasts();
+    const showSeal = !!(s.swarm || s.swarmWarned);
+    $('bSeal').classList.toggle('hidden', !showSeal);
+    if (showSeal) $('bSeal').textContent = s.sealed ? 'Open the nest' : 'Seal the nest';
   }
   function drainEvents() {
     for (const e of s.events) {
@@ -699,7 +740,9 @@
         case 'starve': case 'flood': case 'raidFail': toast(e.msg, 'warn'); break;
         case 'ach': toast('🏆 ' + e.msg, 'good'); snd('good'); $('goalDot').classList.remove('hidden'); break;
         case 'goal': toast('✓ ' + e.msg, 'good'); snd('good'); lastGoal = -1; break;
-        case 'conquer': case 'area': case 'kill': case 'raidEnd': toast(e.msg, 'good'); snd('good'); break;
+        case 'conquer': case 'area': case 'kill': case 'raidEnd': case 'swarmEnd': toast(e.msg, 'good'); snd('good'); break;
+        case 'flight': toast(e.msg, 'good'); snd('good'); startFlight(); break;
+        case 'swarmWarn': case 'swarm': toast(e.msg, 'warn'); snd('alarm'); break;
         default: if (e.msg) toast(e.msg);
       }
     }
@@ -714,6 +757,7 @@
   $('bResume').onclick = () => setPaused(false);
   $('bMute').onclick = () => { audioInit(); setMute(!muted); };
   $('bSpeed').onclick = cycleSpeed;
+  $('bSeal').onclick = () => { A.setSealed(s, !s.sealed); updHud(); snd('click'); };
   $('bMenu').onclick = () => openPanel('menu');
 
   // ---------- save ----------

@@ -65,9 +65,12 @@ function decide() {
     break;
   }
   if (s.year >= 2) s.mix = [60, 25, 15];
+  if ((s.swarm || s.swarmWarned) && !s.sealed && s.roleCount[1] < (s.swarm ? s.swarm.size : 30) * 0.8) { A.setSealed(s, true); log.push(`${tm()} sealed vs swarm (soldiers ${s.roleCount[1]})`); }
+  if (A.nuptialFlight(s)) log.push(`${tm()} nuptial flight -> ${s.daughters} daughters, tribute ${A.tribute(s).toFixed(0)}/min`);
+  if (!s.rival.alive && s.unlocked[3] && s.n >= 200 && s.markedCount === 0 && s.storeCap < A.flightCost(s) * 1.1) addChamber(3);
   // save up for the next area once the colony is big enough
   const tgt = [1, 2, 3].find(k => !s.unlocked[k]);
-  s.reserve = tgt && s.incomeEMA > s.upkeep * 1.3 && s.n >= A.AREAS[tgt].ants * 0.9 && A.AREAS[tgt].cost <= s.storeCap ? Math.min(0.95, A.AREAS[tgt].cost / s.storeCap + 0.05) : 0;
+  s.reserve = !tgt && !s.rival.alive && s.n >= 200 && s.n + s.brood.length >= s.housing - 10 ? Math.min(0.95, A.flightCost(s) / s.storeCap) : tgt && s.incomeEMA > s.upkeep * 1.3 && s.n >= A.AREAS[tgt].ants * 0.9 && A.AREAS[tgt].cost <= s.storeCap ? Math.min(0.95, A.AREAS[tgt].cost / s.storeCap + 0.05) : 0;
   if (s.rival.alive && !s.attack && s.roleCount[1] >= 40 && s.unlocked[2]) { A.startAttack(s); log.push(`${tm()} attack with ${s.roleCount[1]} soldiers`); }
 }
 function tm() { const t = s.time; return `${(t / 60).toFixed(1)}m`; }
@@ -76,7 +79,7 @@ for (let k = 0; k < total; k++) {
   A.step(s);
   if (k % 150 === 0) decide();
   if (k % 30 === 0) {
-    for (const e of s.events) if (['goal', 'ach', 'conquer', 'raidEnd', 'raidFail'].includes(e.type)) log.push(`${tm()} ${e.msg}${e.type === 'goal' ? ' -> ' + A.GOALS[s.goal].text.slice(0, 40) : ''}`);
+    for (const e of s.events) if (['goal', 'ach', 'conquer', 'raidEnd', 'raidFail', 'swarmEnd', 'swarm', 'flight'].includes(e.type)) log.push(`${tm()} ${e.msg}${e.type === 'goal' ? ' -> ' + A.GOALS[s.goal].text.slice(0, 40) : ''}`);
     s.events.length = 0; s.changed.length = 0;
     for (const p of [25, 50, 100, 250, 500, 1000]) if (!ms['pop' + p] && s.n >= p) ms['pop' + p] = tm();
   }

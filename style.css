@@ -94,3 +94,12 @@ p.help { margin: 4px 0 8px; opacity: .8; font-size: 13px; }
 .start-card p { margin: 0 0 22px; opacity: .8; }
 .start-card .small { margin-top: 14px; font-size: 12px; opacity: .6; }
 .logo svg { width: 150px; height: 88px; }
+
+#bSeal { position: absolute; right: 10px; top: calc(env(safe-area-inset-top) + 150px); box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+@media (min-width: 700px) { #bSeal { top: calc(env(safe-area-inset-top) + 110px); } }
+@media (max-width: 420px) {
+  .chip { padding: 4px 7px; gap: 3px; font-size: 12.5px; }
+  .chip small { font-size: 11px; }
+  .ib { width: 34px; height: 34px; border-radius: 10px; }
+  .btns { gap: 4px; }
+}
