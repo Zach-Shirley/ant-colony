@@ -91,7 +91,9 @@
   }
   // padded per-material masks so the 5x5 blur is plain array reads
   const PW = W + 4, MASK = {}; for (const T of [STONE, ROCK, CLAY, TUN]) MASK[T] = new Uint8Array(PW * (H + 4));
+  const ZP = new Int8Array(PW * (H + 4));
   function buildMasks() {
+    for (let y = -2; y < H + 2; y++) for (let x = -2; x < W + 2; x++) { const cx = Math.min(W - 1, Math.max(0, x)), cy = Math.min(H - 1, Math.max(SURF, y)), i = cy * W + cx; ZP[(y + 2) * PW + x + 2] = s.cell[i] === TUN ? s.zone[i] : -1; }
     for (const T of [STONE, ROCK, CLAY, TUN]) { const m = MASK[T]; for (let y = -2; y < H + 2; y++) for (let x = -2; x < W + 2; x++) m[(y + 2) * PW + x + 2] = ind(T, x, y); }
   }
   function field(T, X, Y) {
@@ -108,6 +110,16 @@
   const GRT = new Float32Array(NN * NN); for (let k = 0; k < NN * NN; k++) GRT[k] = hash(k, 77) - 0.5;
   function cnt(T, x, y) { let n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) n += ind(T, x + dx, y + dy); return n; }
   function near(T, x, y, r) { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (ind(T, x + dx, y + dy)) return true; return false; }
+  // zone of the 5x5 neighbourhood if every tunnel cell in it shares one, else -1
+  function zoneUni(x, y) { let z = -2; for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) { const q = ZP[(y + dy) * PW + x + dx]; if (q < 0) continue; if (z === -2) z = q; else if (q !== z) return -1; } return z < 0 ? 0 : z; }
+  const ZC = [0, 0, 0];
+  function zoneCol(X, Y) {
+    const cx = (X / CR) | 0, cy = (Y / CR) | 0, u = (X - cx * CR) * 5, v = (Y - cy * CR) * 5;
+    let r = 0, g = 0, b = 0, w = 0;
+    for (let k = 0; k < 5; k++) for (let j = 0; j < 5; j++) { const q = ZP[(cy + k) * PW + cx + j]; if (q < 0) continue; const ww = WT[u + j] * WT[v + k], c = ZRGB[q] || ZRGB[0]; r += c[0] * ww; g += c[1] * ww; b += c[2] * ww; w += ww; }
+    if (!w) return ZRGB[0];
+    ZC[0] = r / w; ZC[1] = g / w; ZC[2] = b / w; return ZC;
+  }
   const aa = f => { const a = (f - 0.5) / 0.07 + 0.5; return a < 0 ? 0 : a > 1 ? 1 : a; };
   const GRASS_BASE = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]];
   function paint(x0, y0, x1, y1) {
@@ -118,7 +130,7 @@
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const under = cy >= SURF;
       const nSt = under ? 0 : cnt(STONE, cx, cy), stShadow = !under && near(STONE, cx - 1, cy - 1, 2) && cnt(STONE, cx, cy) < 25;
-      const nCl = under ? cnt(CLAY, cx, cy) : 0, nRk = under ? cnt(ROCK, cx, cy) : 0, nTn = under ? cnt(TUN, cx, cy) : 0;
+      const zUni = under ? zoneUni(cx, cy) : 0, nCl = under ? cnt(CLAY, cx, cy) : 0, nRk = under ? cnt(ROCK, cx, cy) : 0, nTn = under ? cnt(TUN, cx, cy) : 0;
       const gb = GRASS_BASE[A.COL_AREA[cx]] || GRASS_BASE[0];
       for (let py = 0; py < CR; py++) {
         const Y = cy * CR + py, row = ((Y - y0 * CR) * pw + (cx - x0) * CR) * 4;
@@ -160,8 +172,7 @@
               if (f > 0.3 && f <= 0.5) { const k = 1 - (f - 0.3) * 1.6; r *= k; g *= k; b *= k; } // dug rim
               if (f > 0.4) {
                 const a = aa(f), ci = cy * W + cx;
-                let zi = ci; if (s.cell[ci] !== TUN) { const sx = px < CR / 2 ? -1 : 1, sy = py < CR / 2 ? -W : W; for (const q of [ci + sx, ci + sy, ci + sx + sy, ci - sx, ci - sy]) if (q >= 0 && q < W * H && s.cell[q] === TUN) { zi = q; break; } }
-                const zc = ZRGB[s.cell[zi] === TUN ? s.zone[zi] : 0] || ZRGB[0];
+                const zc = zUni >= 0 ? ZRGB[zUni] : zoneCol(X, Y);
                 const ceil = nTn < 25 && field(TUN, X, Y - 7) < 0.5, floor = nTn < 25 && field(TUN, X, Y + 6) < 0.5;
                 let l = 1 + n * 0.12 + gr * 0.04, tr = zc[0] * l, tg = zc[1] * l, tb = zc[2] * l;
                 if (ceil) { tr *= 0.7; tg *= 0.7; tb *= 0.7; }
@@ -207,13 +218,13 @@
     tx.setTransform(1, 0, 0, 1, 0, 0);
   }
   // painted lazily in tiles: visible tiles first, the rest one per frame
-  const TS = 12, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), tDirty = new Uint8Array(TW * TH); let tFirst = false;
+  const TS = 12, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), tDirty = new Uint8Array(TW * TH);
+  function dirtyAround(i) { const x = i % W, y = (i / W) | 0; for (let ty = Math.max(0, ((y - 2) / TS) | 0); ty <= Math.min(TH - 1, ((y + 2) / TS) | 0); ty++) for (let tx2 = Math.max(0, ((x - 2) / TS) | 0); tx2 <= Math.min(TW - 1, ((x + 2) / TS) | 0); tx2++) tDirty[ty * TW + tx2] = 1; }
   function drawTerrain() { tDirty.fill(1); }
   function paintTile(k) { tDirty[k] = 0; const x = (k % TW) * TS, y = ((k / TW) | 0) * TS; paint(x, y, x + TS - 1, y + TS - 1); }
   function paintVisible(cx0, cx1, cy0, cy1) {
-    let any = false, n = 0;
-    for (let ty = (cy0 / TS) | 0; ty <= Math.min(TH - 1, (cy1 / TS) | 0); ty++) for (let tx2 = (cx0 / TS) | 0; tx2 <= Math.min(TW - 1, (cx1 / TS) | 0); tx2++) { const k = ty * TW + tx2; if (tDirty[k]) { any = true; if (n++ < (tFirst ? 6 : 99)) paintTile(k); } }
-    tFirst = true;
+    let any = false;
+    for (let ty = (cy0 / TS) | 0; ty <= Math.min(TH - 1, (cy1 / TS) | 0); ty++) for (let tx2 = (cx0 / TS) | 0; tx2 <= Math.min(TW - 1, (cx1 / TS) | 0); tx2++) { const k = ty * TW + tx2; if (tDirty[k]) { any = true; paintTile(k); } }
     if (!any) { const k = tDirty.indexOf(1); if (k >= 0) paintTile(k); }
   }
   function redrawAround(i) { const x = i % W, y = (i / W) | 0; paint(x - 2, y - 2, x + 2, y + 2); }
@@ -273,7 +284,7 @@
     const sx = Math.max(0, wx0 | 0), sy = Math.max(0, wy0 | 0), sw = Math.min(W * C, Math.ceil(wx1) + 1) - sx, sh = Math.min(H * C, Math.ceil(wy1) + 1) - sy;
     const cx0 = Math.max(0, (wx0 / C | 0) - 1), cx1 = Math.min(W - 1, (wx1 / C | 0) + 1), cy0 = Math.max(0, (wy0 / C | 0) - 1), cy1 = Math.min(H - 1, (wy1 / C | 0) + 1);
     paintVisible(cx0, cx1, cy0, cy1);
-    ctx.imageSmoothingEnabled = z * dpr < RS;
+    ctx.imageSmoothingEnabled = z * dpr < RS * 0.9 || z * dpr > RS * 1.6;
     if (sw > 0 && sh > 0) ctx.drawImage(tc, sx * RS, sy * RS, sw * RS, sh * RS, sx, sy, sw, sh);
     ctx.imageSmoothingEnabled = false;
 
@@ -302,6 +313,7 @@
     for (let k = 0; k < s.daughters; k++) { const d = DAUGHTER_SPOTS[k % DAUGHTER_SPOTS.length]; drawMound(d[0] * C, d[1] * C, 7, '#9a6a40'); ctx.fillStyle = '#ffb347'; ctx.fillRect(d[0] * C - 0.5, d[1] * C - 10, 1, 6); ctx.fillRect(d[0] * C, d[1] * C - 10, 4, 2.5); }
     drawFlight();
     // queen
+    drawHoneypots();
     drawQueen();
     // ants
     if (!dbg.noAnts) drawAnts(alpha, wx0, wy0, wx1, wy1);
@@ -416,6 +428,27 @@
       ctx.fillStyle = f.q ? '#c4532f' : '#7a2a18'; ctx.fillRect(f.x - 1, f.y - 1, f.q ? 3 : 2, f.q ? 3 : 2);
     }
     flight = flight.filter(f => f.y > -20);
+  }
+  // honeypot ants hang from Food Store ceilings, abdomens swelling with the store
+  function drawHoneypots() {
+    if (!s.honeypots) return;
+    if (s._hk !== s.tunnels + ':' + s.zoneDug.join()) {
+      const spots = s._hs = [];
+      for (let i = SURF * W; i < W * H; i++) if (s.cell[i] === TUN && s.zone[i] === A.Z_STORE && s.cell[i - W] !== TUN) spots.push(i);
+      spots.sort((a, b) => hash(a, 90) - hash(b, 90)); s._hk = s.tunnels + ':' + s.zoneDug.join();
+    }
+    const n = Math.min(s.honeypots, s._hs.length), fill = Math.min(1, s.food / s.storeCap), t = performance.now() / 1000;
+    for (let k = 0; k < n; k++) {
+      const i = s._hs[k], x = (i % W) * C + 5 + Math.sin(t * 0.8 + k) * 0.4, y = ((i / W) | 0) * C + 1;
+      const r = 2.2 + 2.3 * fill;
+      ctx.strokeStyle = '#3a120a'; ctx.lineWidth = 0.6; ctx.beginPath();
+      for (const dx of [-1.6, 0, 1.6]) { ctx.moveTo(x, y + 1.5); ctx.lineTo(x + dx * 1.3, y - 0.6); }
+      ctx.stroke();
+      ctx.fillStyle = '#8e2e1a'; ctx.beginPath(); ctx.arc(x, y + 1.2, 1.3, 0, 7); ctx.fill();
+      const g = ctx.createRadialGradient(x - r * 0.35, y + 2.4 + r * 0.6, 0.3, x, y + 2.4 + r, r);
+      g.addColorStop(0, 'rgba(255,236,160,.95)'); g.addColorStop(0.55, 'rgba(236,168,52,.92)'); g.addColorStop(1, 'rgba(150,80,20,.92)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y + 2.4 + r, r * 0.92, r, 0, 0, 7); ctx.fill();
+    }
   }
   function drawQueen() {
     if (!s._qc || s._qk !== s.tunnels) {
@@ -729,6 +762,7 @@
         <div class="mix"><label><span>Save food</span><input type="range" min="0" max="80" step="5" id="rReserve"><span class="pct" id="vReserve"></span></label></div>
         <p class="help">The queen stops laying below this share of the store, so you can save up for the shop.</p>
         <div class="stats" id="cStats"></div>
+        <h3>Honeypot ants</h3><div id="cHoney"></div>
         <h3>Rival Hill</h3><div id="cWar"></div>
         <h3>Daughter colonies</h3><div id="cFlight"></div>
         <h3>View</h3>
@@ -751,12 +785,18 @@
         ['Mulch', `${fmt(s.mulch)}/${fmt(s.mulchCap)}`], ['Year', s.year], ['Born', fmt(s.stats.born)], ['Dug', fmt(s.stats.dug)],
       ];
       $('cStats').innerHTML = st.map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+      const hp = $('cHoney'), hmax = A.maxPots(s), hc = A.honeyCost(s), hok = A.canHoney(s);
+      const hwhy = s.honeypots >= hmax ? (hmax ? 'Every Food Store ceiling is full. Dig more Food Store cells (2 per honeypot).' : 'Dig a Food Store first: honeypots hang from its ceiling.') : s.food < hc ? `Needs ${fmt(hc)} food.` : s.n < 150 ? 'Needs a colony of 150 ants.' : 'One worker becomes a honeypot.';
+      const hh = `<div class="row"><div class="grow"><div class="t">${s.honeypots} of ${hmax} hanging</div><div class="d">Each holds ${A.HONEY_CAP} more food. Together they cut winter hunger by ${Math.round(A.honeyWinter(s) * 100)}% (up to 30%). ${hwhy}</div></div><button class="btn" id="bHoney" ${hok ? '' : 'disabled'}>${fmt(hc)}</button></div>`;
+      if (hp._h !== hh) { hp._h = hh; hp.innerHTML = hh; }
+      $('bHoney').onclick = () => { if (A.raiseHoneypot(s)) { snd('good'); renderPanel(true); } };
       const fl = $('cFlight');
-      if (s.rival.alive) fl.innerHTML = `<div class="row"><div class="grow"><div class="t">Nuptial flight</div><div class="d">Conquer the Rival Hill first. Then, in spring or summer, winged queens can found daughter colonies that send food home.</div></div></div>`;
+      if (s.rival.alive) fl._h = fl.innerHTML = `<div class="row"><div class="grow"><div class="t">Nuptial flight</div><div class="d">Conquer the Rival Hill first. Then, in spring or summer, winged queens can found daughter colonies that send food home.</div></div></div>`;
       else {
         const c = A.flightCost(s), ok = A.canFly(s);
         const why = s.season > 1 ? 'Only in spring or summer.' : s.n < 200 ? 'Needs 200 ants.' : s.food < c ? `Needs ${fmt(c)} food${c > s.storeCap ? ' (dig more stores)' : ''}.` : '20 workers leave with the queens.';
-        fl.innerHTML = `<div class="row"><div class="grow"><div class="t">Nuptial flight · ${s.daughters} founded</div><div class="d">Tribute now ${fmt(A.tribute(s))}/min. ${why}</div></div><button class="btn" id="bFly" ${ok ? '' : 'disabled'}>${fmt(c)}</button></div>`;
+        const fh = `<div class="row"><div class="grow"><div class="t">Nuptial flight · ${s.daughters} founded</div><div class="d">Tribute now ${fmt(A.tribute(s))}/min. ${why}</div></div><button class="btn" id="bFly" ${ok ? '' : 'disabled'}>${fmt(c)}</button></div>`;
+        if (fl._h !== fh) { fl._h = fh; fl.innerHTML = fh; }
         $('bFly').onclick = () => { if (A.nuptialFlight(s)) { closeSheet(); cam.x = A.ENTRANCE_X * C; cam.y = (SURF - 8) * C; clampCam(); } };
       }
       const war = $('cWar');
@@ -851,7 +891,7 @@
       }
     }
     s.events.length = 0;
-    if (s.changed.length) { if (s.changed.length > 40) drawTerrain(); else for (const c of s.changed) redrawAround(c); s.changed.length = 0; }
+    if (s.changed.length) { if (s.changed.length > 40) { for (const c of s.changed) dirtyAround(c); } else for (const c of s.changed) redrawAround(c); s.changed.length = 0; }
   }
 
   // ---------- pause / speed ----------

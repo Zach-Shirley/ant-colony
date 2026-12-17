@@ -15,6 +15,7 @@ if (await page.isVisible('#bPlay')) await page.click('#bPlay');
 await page.waitForTimeout(1500);
 await page.keyboard.press('Escape');
 const shot = async (name, x, y, z) => { await page.evaluate(([x, y, z]) => { __ant.cam.x = x; __ant.cam.y = y; __ant.cam.z = z; }, [x, y, z]); await page.waitForTimeout(700); await page.screenshot({ path: `${SP}/${TAG}-${name}.png` }); };
+if (process.env.CAM) { const [x, y, z] = process.env.CAM.split(',').map(Number); await shot('cam', x, y, z); console.log(JSON.stringify({ errs })); await browser.close(); process.exit(0); }
 await shot('nest', 480, 560, 1.6);
 await shot('nestz', 480, 460, 3.5);
 await shot('wide', 480, 480, 0.85);

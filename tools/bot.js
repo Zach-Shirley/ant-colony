@@ -42,6 +42,7 @@ function digSump() {
 }
 const ms = { pop25: 0, pop50: 0, pop100: 0, pop250: 0, pop500: 0, pop1000: 0 };
 function decide() {
+  if (A.canHoney(s) && s.food > A.honeyCost(s) * 4 && s.food > s.storeCap * 0.6) A.raiseHoneypot(s);
   const nextCost = [1, 2, 3].filter(k => !s.unlocked[k]).map(k => A.AREAS[k].cost)[0] || 3000;
   if (s.markedCount > 0 && !s.frontier) { s.mark.fill(0); s.dirty = true; }
   if (s.markedCount === 0) {
@@ -83,7 +84,7 @@ for (let k = 0; k < total; k++) {
     s.events.length = 0; s.changed.length = 0;
     for (const p of [25, 50, 100, 250, 500, 1000]) if (!ms['pop' + p] && s.n >= p) ms['pop' + p] = tm();
   }
-  if (k % (30 * (+process.env.SNAP || (HOURS < 0.5 ? 30 : 300))) === 0) log.push(`${tm()} Y${s.year} ${A.SEASONS[s.season]} n=${s.n} [${s.roleCount}] food=${s.food | 0}/${s.storeCap} house=${s.housing} brood=${s.brood.length}/${s.broodCap} income/min=${(s.incomeEMA * 60).toFixed(0)} born=${s.stats.born} died=${s.stats.died} del=${s.stats.delivered|0} upk/min=${(s.upkeep * 60).toFixed(1)} dug=${s.stats.dug} st=${Array.from(s.stCount).join('.')} piles=${s.piles.length} sp=${s.enemies.filter(e=>e.k===0).length} goal=${s.goal} ach=${Object.keys(s.ach).length} up=${Object.values(s.up).join('')}`);
+  if (k % (30 * (+process.env.SNAP || (HOURS < 0.5 ? 30 : 300))) === 0) log.push(`${tm()} Y${s.year} ${A.SEASONS[s.season]} n=${s.n} [${s.roleCount}] food=${s.food | 0}/${s.storeCap} house=${s.housing} brood=${s.brood.length}/${s.broodCap} income/min=${(s.incomeEMA * 60).toFixed(0)} born=${s.stats.born} died=${s.stats.died} del=${s.stats.delivered|0} upk/min=${(s.upkeep * 60).toFixed(1)} dug=${s.stats.dug} st=${Array.from(s.stCount).join('.')} piles=${s.piles.length} sp=${s.enemies.filter(e=>e.k===0).length} goal=${s.goal} ach=${Object.keys(s.ach).length} pots=${s.honeypots} up=${Object.values(s.up).join('')}`);
 }
 console.log(log.join('\n'));
 console.log('milestones', JSON.stringify(ms), 'peak', s.stats.peak, 'secs', (Date.now() - t0) / 1000);

@@ -1,0 +1,27 @@
+// honeypot UI check: load a save (SAVEF), open Colony, tap Raise honeypot, confirm count, store cap and persistence
+import { createRequire } from 'module';
+import fs from 'fs';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = 'C:/Users/Owner/AppData/Local/Temp/claude/s/731640011789/scratchpad';
+const save = fs.readFileSync(process.env.SAVEF, 'utf8');
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(process.env.URL || 'http://127.0.0.1:5877/');
+await page.evaluate(sv => { window.__antNoSave = 1; localStorage.clear(); localStorage.setItem('ant-colony:save', sv); }, save);
+await page.reload();
+if (await page.isVisible('#bPlay')) await page.tap('#bPlay');
+await page.waitForTimeout(800);
+await page.evaluate(() => { __ant.s.food = __ant.s.storeCap * 0.9; __ant.openPanel('colony'); });
+await page.waitForTimeout(400);
+const before = await page.evaluate(() => ({ pots: __ant.s.honeypots, cap: __ant.s.storeCap }));
+await page.locator('#bHoney').scrollIntoViewIfNeeded(); await page.tap('#bHoney');
+await page.waitForTimeout(600);
+const after = await page.evaluate(() => ({ pots: __ant.s.honeypots, cap: __ant.s.storeCap, text: document.getElementById('cHoney').textContent }));
+await page.screenshot({ path: `${SP}/honey-panel.png` });
+await page.evaluate(() => { window.__antNoSave = 0; __ant.save(); window.__antNoSave = 1; });
+await page.reload(); if (await page.isVisible('#bPlay')) await page.tap('#bPlay'); await page.waitForTimeout(500);
+const reload = await page.evaluate(() => __ant.s.honeypots);
+console.log(JSON.stringify({ before, after, reload, errs }));
+await browser.close();

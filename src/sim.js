@@ -70,6 +70,7 @@
     { id: 'swarmKill', name: 'Swarm Breaker', desc: 'Kill 100 army ants.' },
     { id: 'flight', name: 'Nuptial Flight', desc: 'Send winged queens to found a daughter colony.' },
     { id: 'dynasty', name: 'Dynasty', desc: 'Found five daughter colonies.' },
+    { id: 'pantry', name: 'Living Pantry', desc: 'Raise 10 honeypot ants.' },
   ];
 
   const GOALS = [
@@ -121,7 +122,7 @@
       zoneDug: [0, 0, 0, 0, 0], tunnels: 0, chamberCells: 0, housing: 0, storeCap: 0, broodCap: 0, markedCount: 0, frontier: false,
       entrances: [], dirty: true, changed: [],
       stats: { delivered: 0, dug: 0, fungus: 0, spiders: 0, winters: 0, raidsBeaten: 0, peak: 0, born: 0, died: 0, years: 0, swarms: 0, armyKills: 0 },
-      swarm: null, swarmNext: 0, swarmCount: 0, sealed: false, daughters: 0,
+      swarm: null, swarmNext: 0, swarmCount: 0, sealed: false, daughters: 0, honeypots: 0,
       ach: {}, goal: 0, events: [], incomeEMA: 0, incomeAcc: 0, secAcc: 0, season: 0, lastSeason: 0, rainFloodedChamber: false,
     };
     for (const u of UPGRADES) s.up[u.id] = 0;
@@ -244,7 +245,7 @@
     s.tunnels = tun; s.chamberCells = ch; s.zoneDug = zd; s.markedCount = marked;
     const gal = 1 + 0.2 * s.up.galleries;
     s.housing = Math.floor(12 + 1.0 * ch * gal + 0.2 * (tun - ch));
-    s.storeCap = 150 + 20 * zd[Z_STORE];
+    s.storeCap = 150 + 20 * zd[Z_STORE] + HONEY_CAP * Math.min(s.honeypots || 0, maxPots(s));
     s.broodCap = 3 + Math.floor(0.6 * zd[Z_NURS]);
     s.mulchCap = 15 * zd[Z_GARDEN];
     bfs(s, s.dEnt, i => i < (SURF + 1) * W && s.entrances.indexOf(i % W) >= 0);
@@ -727,7 +728,7 @@
     }
     // upkeep
     const rc = s.roleCount;
-    let up = (rc[0] * 0.007 + rc[2] * 0.009 + rc[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat) * (s.season === 3 ? 0.55 : 1);
+    let up = (rc[0] * 0.007 + rc[2] * 0.009 + rc[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat) * (s.season === 3 ? 0.55 * (1 - honeyWinter(s)) : 1);
     s.upkeep = up;
     s.food -= up * DT;
     if (s.food < 0) {
@@ -977,6 +978,7 @@
     if (st.armyKills >= 100) unlock(s, 'swarmKill');
     if (s.daughters >= 1) unlock(s, 'flight');
     if (s.daughters >= 5) unlock(s, 'dynasty');
+    if (s.honeypots >= 10) unlock(s, 'pantry');
     if (st.winters >= 1) unlock(s, 'winter');
     if (st.winters >= 5) unlock(s, 'winter5');
     if (s.unlocked[1] && s.unlocked[2] && s.unlocked[3]) unlock(s, 'explorer');
@@ -1105,6 +1107,22 @@
     if (on && !(s.swarm || s.swarmWarned)) return false;
     s.sealed = !!on; return true;
   }
+  // ---------- honeypot ants ----------
+  // A worker fed until its abdomen swells; it hangs from a Food Store ceiling as living storage.
+  // Each one holds HONEY_CAP more food and, in winter, feeds the colony from its own crop.
+  const HONEY_CAP = 60;
+  function maxPots(s) { return Math.min(30, Math.floor((s.zoneDug ? s.zoneDug[Z_STORE] : 0) / 2)); }
+  function honeyCost(s) { return Math.round(40 * Math.pow(1.1, s.honeypots)); }
+  function honeyWinter(s) { return Math.min(0.3, 0.015 * s.honeypots); }
+  function canHoney(s) { return s.n >= 150 && s.honeypots < maxPots(s) && s.food >= honeyCost(s) && s.roleCount[R_W] > 10; }
+  function raiseHoneypot(s) {
+    if (!canHoney(s)) return false;
+    s.food -= honeyCost(s);
+    for (let i = s.n - 1; i >= 0; i--) if (s.role[i] === R_W && s.under[i]) { killAnt(s, i); s.stats.died--; break; }
+    s.honeypots++; s.dirty = true;
+    s.events.push({ type: 'honey', msg: s.honeypots === 1 ? 'Your first honeypot ant hangs in the store, swelling with food.' : '' });
+    return true;
+  }
   function flightCost(s) { return Math.round(1000 * Math.pow(1.35, s.daughters)); }
   function tribute(s) { let t = 0; for (let k = 0; k < s.daughters; k++) t += 25 * Math.pow(1.35, k); return t; }
   function canFly(s) { return !s.rival.alive && s.season <= 1 && s.n >= 200 && s.food >= flightCost(s); }
@@ -1129,7 +1147,7 @@
       food: s.food, mulch: s.mulch, ants: rc, brood: s.brood.map(b => [b.r, Math.round(b.t)]),
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
-      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters,
+      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters, honeypots: s.honeypots,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
@@ -1145,7 +1163,7 @@
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
     if (d.rival) { Object.assign(s.rival, d.rival); s.rival.mhp = Math.max(s.rival.mhp, 5000); }
-    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'swarmNext', 'swarmCount', 'daughters', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
+    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'swarmNext', 'swarmCount', 'daughters', 'honeypots', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
     s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
@@ -1213,6 +1231,7 @@
   G.AntSim = {
     W, SURF, H, N, NS, GRASS, SOIL, CLAY, ROCK, TUN, STONE, Z_NONE, Z_QUEEN, Z_NURS, Z_STORE, Z_GARDEN,
     R_W, R_S, R_SC, S_IDLE, S_OUT, S_SEARCH, S_RETURN, S_CARRYIN, S_DIG, S_HOME, S_GUARD, S_RAID, MAXA, DT,
+    raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
     create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
     serialize, deserialize, offline, diggable, shapeChamber,
