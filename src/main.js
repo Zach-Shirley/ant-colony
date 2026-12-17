@@ -686,7 +686,7 @@
   $('bMenu').onclick = () => openPanel('menu');
 
   // ---------- save ----------
-  function save() { if (!s) return; try { localStorage.setItem(KEY + 'save', JSON.stringify(A.serialize(s))); } catch (e) { /* storage full or blocked */ } }
+  function save() { if (!s || window.__antNoSave) return; try { localStorage.setItem(KEY + 'save', JSON.stringify(A.serialize(s))); } catch (e) { /* storage full or blocked */ } }
   function load() {
     try { const raw = localStorage.getItem(KEY + 'save'); if (!raw) return null; const d = JSON.parse(raw); const st = A.deserialize(d); st._savedAt = d.savedAt; return st; } catch (e) { console.warn('save load failed', e); return null; }
   }
@@ -698,6 +698,8 @@
     panel = 'away'; $('sheet').classList.remove('hidden'); $('sheetTitle').textContent = 'While you were away';
     sheet.innerHTML = `<p class="help">Your colony kept working for ${fmtTime(r.secs)}${r.capped ? ' (the most it can do alone is 8 hours)' : ''}, at half speed.</p>
       <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>+${fmt(r.ants)}</b></div></div>
+      ${r.storeFull ? '<p class="help">Your stores filled up. Dig more Food Stores to keep more while you are away.</p>' : ''}
+      ${r.housingFull ? '<p class="help">The nest is full. Dig chambers so the queen has room for more ants.</p>' : ''}
       <p style="text-align:center;margin-top:14px"><button class="btn" id="bAway">Back to the nest</button></p>`;
     $('bAway').onclick = closeSheet;
   }

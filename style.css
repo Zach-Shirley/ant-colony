@@ -31,7 +31,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .gbar { display: block; height: 3px; margin-top: 5px; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; }
 .gbar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #e2553f, #ffb347); transition: width .3s; }
 
-#toasts { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 84px); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; width: min(420px, 94%); }
+#toasts { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 100px); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; width: min(420px, 94%); }
 .toast { padding: 8px 14px; border-radius: 12px; background: rgba(30, 14, 12, .92); border: 1px solid rgba(226, 85, 63, .4); box-shadow: 0 6px 24px rgba(0,0,0,.4); animation: tin .25s ease-out; text-align: center; }
 .toast.warn { border-color: #ff6b5a; background: rgba(60, 14, 10, .94); }
 .toast.good { border-color: #ffb347; }

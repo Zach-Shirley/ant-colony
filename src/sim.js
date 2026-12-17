@@ -109,7 +109,7 @@
       time: 0, tick: 0, layT: 0, starveT: 0, attack: false,
       rain: null, waterVol: 0, floodN: 0, floodOrder: [], nextRain: 220,
       nextSpider: 0, nextRaid: 0, raidWarned: false, raidCount: 0, raidActive: null,
-      rival: { alive: true, hp: 3000, mhp: 3000, defT: 0 },
+      rival: { alive: true, hp: 5000, mhp: 5000, defT: 0 },
       roleCount: [0, 0, 0], stCount: new Int32Array(9), diggers: 0,
       zoneDug: [0, 0, 0, 0, 0], tunnels: 0, chamberCells: 0, housing: 0, storeCap: 0, broodCap: 0, markedCount: 0, frontier: false,
       entrances: [], dirty: true, changed: [],
@@ -597,7 +597,7 @@
           const d = Math.hypot(tx - s.ax[i], ty - s.ay[i]);
           if (d > 0.7) { headToward(s, i, tx, ty, 0.35); s.aa[i] += (s.rand() - 0.5) * 0.3; stepSurface(s, i, spd, true); }
           if (!best && Math.hypot(MOUND.x - s.ax[i], MOUND.y - s.ay[i]) < 2.2) {
-            s.rival.hp -= 2 * (1 + 0.3 * s.up.armor) * DT;
+            s.rival.hp -= 1.2 * (1 + 0.3 * s.up.armor) * DT;
           }
           break;
         }
@@ -1010,7 +1010,7 @@
     if (d.reserve != null) s.reserve = d.reserve;
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
-    if (d.rival) Object.assign(s.rival, d.rival);
+    if (d.rival) { Object.assign(s.rival, d.rival); s.rival.mhp = Math.max(s.rival.mhp, 5000); }
     for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'goal', 'incomeEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
@@ -1048,7 +1048,7 @@
     s.food = food; s.stats.born += made;
     s.waterVol = 0;
     unlock(s, 'away');
-    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN };
+    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1 };
   }
   function pickRole(s, tot) {
     const all = s.roleCount[0] + s.roleCount[1] + s.roleCount[2] + 1;

@@ -7,7 +7,7 @@ const browser = await chromium.launch({ args: ['--mute-audio'] });
 const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', e => errs.push(e.message));
-await page.goto('http://127.0.0.1:5877/'); await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.goto(process.env.URL || 'http://127.0.0.1:5877/'); await page.evaluate(() => localStorage.clear()); await page.reload();
 await page.tap('#bPlay'); await page.waitForTimeout(300);
 const toScreen = (cx, cy) => page.evaluate(([cx, cy]) => { const c = __ant.cam; return [((cx + 0.5) * 10 - c.x) * c.z + innerWidth / 2, ((cy + 0.5) * 10 - c.y) * c.z + innerHeight / 2]; }, [cx, cy]);
 await page.tap('[data-tool=chamber]'); await page.tap('#chamberPick [data-z="3"]');
