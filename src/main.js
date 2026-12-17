@@ -152,7 +152,7 @@
   function s2w(sx, sy) { return [(sx - vw / 2) / cam.z + cam.x, (sy - vh / 2) / cam.z + cam.y]; }
 
   // ---------- render ----------
-  let frame = 0;
+  let frame = 0; const dbg = {};
   const rainDrops = Array.from({ length: 140 }, () => [Math.random(), Math.random(), 0.6 + Math.random() * 0.4]);
   const SEASON_TINT = [null, 'rgba(255,214,110,.07)', 'rgba(205,110,30,.2)', 'rgba(232,238,250,.62)'];
   const ROLE_COL = ['#b8452a', '#7a1c12', '#e39a3c'];
@@ -182,14 +182,14 @@
       ctx.fillStyle = g; ctx.fillRect(0, SURF * C, W * C, (H - SURF) * C);
     }
     // pheromones
-    if (showTrails && wy0 < SURF * C) {
-      if (frame % 2 === 0) updatePher();
+    if (showTrails && !dbg.noPher && wy0 < SURF * C) {
+      if (frame % 3 === 0) updatePher();
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(pc, 0, 0, W, SURF, 0, 0, W * C, SURF * C);
       ctx.imageSmoothingEnabled = false;
     }
     // chamber contents, marks, water
-    drawUnderground(cx0, cx1, Math.max(SURF, cy0), cy1);
+    if (!dbg.noUnder) drawUnderground(cx0, cx1, Math.max(SURF, cy0), cy1);
     // mounds
     for (const e of s.entrances) drawMound(e * C + C / 2, SURF * C - 1, 9, '#8a5a36');
     if (s.rival.alive) drawMound(A.MOUND.x * C, A.MOUND.y * C, 26, '#3a2a22', true);
@@ -198,7 +198,7 @@
     // queen
     drawQueen();
     // ants
-    drawAnts(alpha, wx0, wy0, wx1, wy1);
+    if (!dbg.noAnts) drawAnts(alpha, wx0, wy0, wx1, wy1);
     // enemies
     for (const e of s.enemies) drawEnemy(e);
     // locked areas
@@ -249,7 +249,7 @@
       if (cells.length) for (let k = 0; k < s.brood.length; k++) {
         const b = s.brood[k], c = cells[(k * 7) % cells.length];
         const px = (c % W) * C + 2 + (k * 37 % 6), py = ((c / W) | 0) * C + 4 + (k * 13 % 4);
-        const ph = b.t / (b.r === 1 ? 50 : 35);
+        const ph = b.t / (b.r === 1 ? 40 : 25);
         ctx.fillStyle = ph < 0.3 ? '#fffaf0' : ph < 0.7 ? '#f2e6cf' : '#d9c09a';
         ctx.beginPath(); ctx.ellipse(px, py, ph < 0.3 ? 1.3 : 2, ph < 0.3 ? 1 : 1.4, 0.4, 0, 7); ctx.fill();
       }
@@ -308,7 +308,7 @@
   }
   function drawAnts(alpha, wx0, wy0, wx1, wy1) {
     const n = s.n, k = C; // world space, 1 cell = C units
-    const z = cam.z, big = z * C > 16;
+    const z = cam.z, big = z * C > 16, small = z * C < 11;
     const m = 1.2;
     const bx0 = wx0 / C - m, bx1 = wx1 / C + m, by0 = wy0 / C - m, by1 = wy1 / C + m;
     const t = performance.now() / 120;
@@ -323,9 +323,14 @@
         if (ax < bx0 || ax > bx1 || ay < by0 || ay > by1) continue;
         const a = s.aa[i], ca = Math.cos(a), sa = Math.sin(a);
         const x = ax * k, y = ay * k;
-        ctx.fillRect(x - ca * 2.2 - sz * 0.65, y - sa * 2.2 - sz * 0.65, sz * 1.3, sz * 1.3);
-        ctx.fillRect(x - sz * 0.45, y - sz * 0.45, sz * 0.9, sz * 0.9);
-        ctx.fillRect(x + ca * 1.9 - hs * 0.5, y + sa * 1.9 - hs * 0.5, hs, hs);
+        if (!small) {
+          ctx.fillRect(x - ca * 2.2 - sz * 0.65, y - sa * 2.2 - sz * 0.65, sz * 1.3, sz * 1.3);
+          ctx.fillRect(x - sz * 0.45, y - sz * 0.45, sz * 0.9, sz * 0.9);
+          ctx.fillRect(x + ca * 1.9 - hs * 0.5, y + sa * 1.9 - hs * 0.5, hs, hs);
+        } else {
+          ctx.fillRect(x - ca * 1.6 - sz * 0.7, y - sa * 1.6 - sz * 0.7, sz * 1.4, sz * 1.4);
+          ctx.fillRect(x + ca * 1.4 - hs * 0.55, y + sa * 1.4 - hs * 0.55, hs * 1.1, hs * 1.1);
+        }
         if (big) {
           const w = Math.sin(t + i) * 0.6;
           for (let L = -1; L <= 1; L++) {
@@ -439,7 +444,7 @@
   cv.addEventListener('pointerdown', e => {
     if (!running) return;
     audioInit();
-    cv.setPointerCapture(e.pointerId);
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
     closePop();
     if (ptrs.size === 2) {
@@ -558,15 +563,20 @@
           <label><span>Soldiers</span><input type="range" min="0" max="100" data-r="1"><span class="pct"></span></label>
           <label><span>Scouts</span><input type="range" min="0" max="100" data-r="2"><span class="pct"></span></label>
         </div>
+        <div class="mix"><label><span>Save food</span><input type="range" min="0" max="80" step="5" id="rReserve"><span class="pct" id="vReserve"></span></label></div>
+        <p class="help">The queen stops laying below this share of the store, so you can save up for the shop.</p>
         <div class="stats" id="cStats"></div>
         <h3>Rival Hill</h3><div id="cWar"></div>
         <h3>View</h3>
         <div class="row"><div class="grow"><div class="t">Pheromone trails</div><div class="d">Gold leads to food, blue leads home.</div></div><button class="btn ghost" id="bTrails"></button></div>`;
-        body.querySelectorAll('.mix input').forEach(inp => {
+        body.querySelectorAll('.mix input[data-r]').forEach(inp => {
           inp.value = s.mix[+inp.dataset.r];
           inp.oninput = () => { s.mix[+inp.dataset.r] = +inp.value; if (s.mix[0] + s.mix[1] + s.mix[2] === 0) s.mix[0] = 1; updMix(); };
         });
         $('bTrails').onclick = () => { showTrails = !showTrails; renderPanel(true); };
+        $('rReserve').value = Math.round(s.reserve * 100);
+        $('rReserve').oninput = e => { s.reserve = +e.target.value / 100; $('vReserve').textContent = e.target.value + '%'; };
+        $('vReserve').textContent = Math.round(s.reserve * 100) + '%';
       }
       updMix();
       $('bTrails').textContent = showTrails ? 'On' : 'Off';
@@ -630,7 +640,7 @@
   function areaDesc(k) { return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
   function updMix() {
     const tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
-    document.querySelectorAll('.mix label').forEach(l => { const r = +l.querySelector('input').dataset.r; l.querySelector('.pct').textContent = Math.round(s.mix[r] / tot * 100) + '%'; });
+    document.querySelectorAll('.mix input[data-r]').forEach(inp => { const l = inp.parentNode; const r = +l.querySelector('input').dataset.r; l.querySelector('.pct').textContent = Math.round(s.mix[r] / tot * 100) + '%'; });
   }
 
   let lastGoal = -1;
@@ -733,5 +743,5 @@
     save();
   };
   requestAnimationFrame(loop);
-  window.__ant = { get s() { return s; }, A, cam, save, setTool, openPanel, applyOffline, setPaused, get speed() { return speed; } };
+  window.__ant = { get s() { return s; }, A, cam, render, dbg, save, setTool, openPanel, applyOffline, setPaused, get speed() { return speed; } };
 })();

@@ -1,0 +1,40 @@
+// Touch UI path at 375x812: Play, Chamber tool -> Store -> tap soil, Tunnel drag, panels, pause, reload persistence.
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = 'C:/Users/Owner/AppData/Local/Temp/claude/s/731640011789/scratchpad';
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto('http://127.0.0.1:5877/'); await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.tap('#bPlay'); await page.waitForTimeout(300);
+const toScreen = (cx, cy) => page.evaluate(([cx, cy]) => { const c = __ant.cam; return [((cx + 0.5) * 10 - c.x) * c.z + innerWidth / 2, ((cy + 0.5) * 10 - c.y) * c.z + innerHeight / 2]; }, [cx, cy]);
+await page.tap('[data-tool=chamber]'); await page.tap('#chamberPick [data-z="3"]');
+let [x, y] = await toScreen(41, 45);
+await page.touchscreen.tap(x, y);
+const marked = await page.evaluate(() => __ant.s.markedCount + ' ' + (__ant.s.recompute, 0));
+await page.tap('[data-tool=dig]');
+// drag a tunnel with mouse-like pointer (touch drag via dispatch)
+const [ax, ay] = await toScreen(49, 41), [bx, by] = await toScreen(55, 41);
+await page.evaluate(([ax, ay, bx, by]) => {
+  const cv = document.getElementById('cv'); const ev = (t, x, y) => cv.dispatchEvent(new PointerEvent(t, { pointerId: 5, pointerType: 'touch', clientX: x, clientY: y, button: 0, bubbles: true }));
+  ev('pointerdown', ax, ay); for (let k = 1; k <= 8; k++) ev('pointermove', ax + (bx - ax) * k / 8, ay + (by - ay) * k / 8); ev('pointerup', bx, by);
+}, [ax, ay, bx, by]);
+await page.evaluate(() => { __ant.A.recompute(__ant.s); });
+const st1 = await page.evaluate(() => ({ marked: __ant.s.markedCount, frontier: __ant.s.frontier }));
+await page.evaluate(() => { for (let k = 0; k < 30 * 45; k++) __ant.A.step(__ant.s); });
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${SP}/ui-1.png` });
+await page.tap('[data-panel=colony]'); await page.waitForTimeout(200); await page.screenshot({ path: `${SP}/ui-2colony.png` });
+await page.tap('#sheetClose'); await page.tap('[data-panel=goals]'); await page.waitForTimeout(200); await page.screenshot({ path: `${SP}/ui-3goals.png` });
+await page.tap('#sheetClose'); await page.tap('#bPause'); const paused = await page.isVisible('#pauseOv');
+const t1 = await page.evaluate(() => __ant.s.time); await page.waitForTimeout(500); const t2 = await page.evaluate(() => __ant.s.time);
+await page.tap('#bResume');
+const before = await page.evaluate(() => { __ant.save(); const s = __ant.s; return { n: s.n, dug: s.stats.dug, food: Math.round(s.food), t: Math.round(s.time) }; });
+await page.reload(); await page.waitForTimeout(300);
+const note = await page.textContent('#startNote');
+await page.tap('#bPlay');
+const after = await page.evaluate(() => { const s = __ant.s; return { n: s.n, dug: s.stats.dug, food: Math.round(s.food), t: Math.round(s.time) }; });
+console.log(JSON.stringify({ st1, paused, pausedHeld: t1 === t2, before, after, note, errs }));
+await browser.close();

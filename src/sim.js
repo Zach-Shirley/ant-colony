@@ -14,31 +14,31 @@
   const MOUND = { x: 7.5, y: 27.5 };
 
   const AREAS = [
-    { id: 'home', name: 'Home Meadow', x0: 32, x1: 64, cost: 0, ants: 0, food: { seed: 3, leaf: 2 }, piles: 4, size: [14, 30] },
-    { id: 'clover', name: 'Clover Patch', x0: 64, x1: 80, cost: 150, ants: 20, food: { leaf: 4, seed: 2 }, piles: 3, size: [25, 45] },
+    { id: 'home', name: 'Home Meadow', x0: 32, x1: 64, cost: 0, ants: 0, food: { seed: 3, leaf: 2 }, piles: 5, size: [20, 40] },
+    { id: 'clover', name: 'Clover Patch', x0: 64, x1: 80, cost: 150, ants: 20, food: { leaf: 4, seed: 2 }, piles: 4, size: [30, 55] },
     { id: 'log', name: 'Old Log', x0: 16, x1: 32, cost: 700, ants: 60, food: { berry: 3, leaf: 2, seed: 1 }, piles: 3, size: [40, 70] },
-    { id: 'picnic', name: 'Picnic Blanket', x0: 80, x1: 96, cost: 2500, ants: 150, food: { crumb: 4, berry: 1 }, piles: 3, size: [90, 160] },
+    { id: 'picnic', name: 'Picnic Blanket', x0: 80, x1: 96, cost: 2000, ants: 150, food: { crumb: 4, berry: 1 }, piles: 3, size: [60, 100] },
     { id: 'rival', name: 'Rival Hill', x0: 0, x1: 16, cost: -1, ants: 0, food: { seed: 3, berry: 2 }, piles: 3, size: [50, 90] },
   ];
   const FOOD = {
-    seed: { val: 1, mulch: 0 },
-    leaf: { val: 0.5, mulch: 1 },
-    berry: { val: 1.5, mulch: 0 },
-    crumb: { val: 1.5, mulch: 0 },
-    protein: { val: 3, mulch: 0 },
+    seed: { val: 2, mulch: 0 },
+    leaf: { val: 1, mulch: 2 },
+    berry: { val: 3, mulch: 0 },
+    crumb: { val: 3, mulch: 0 },
+    protein: { val: 5, mulch: 0 },
   };
   const FOOD_TYPES = Object.keys(FOOD);
-  const EGG_COST = [6, 16, 9];
+  const EGG_COST = [5, 14, 8];
   const UPGRADES = [
-    { id: 'vigor', name: "Queen's Vigor", desc: 'Queen lays eggs 25% faster per level.', base: 60, max: 6 },
-    { id: 'mandibles', name: 'Strong Mandibles', desc: 'Each trip carries 40% more food.', base: 90, max: 5 },
-    { id: 'scent', name: 'Lasting Scent', desc: 'Trails fade slower, so ants keep finding food.', base: 70, max: 4 },
-    { id: 'legs', name: 'Swift Legs', desc: 'All ants walk and dig 12% faster.', base: 120, max: 5 },
-    { id: 'galleries', name: 'Dense Galleries', desc: 'Chambers house 20% more ants.', base: 150, max: 6 },
-    { id: 'armor', name: 'Soldier Armor', desc: 'Soldiers get 30% more health and bite.', base: 180, max: 5 },
-    { id: 'mound', name: 'High Mound', desc: 'Rain floods your entrances 18% less.', base: 140, max: 4 },
-    { id: 'lore', name: 'Fungus Lore', desc: 'Fungus gardens grow food 50% faster.', base: 220, max: 4 },
-    { id: 'fat', name: 'Winter Fat', desc: 'Ants eat 15% less, all year.', base: 260, max: 3 },
+    { id: 'vigor', name: "Queen's Vigor", desc: 'Queen lays eggs 25% faster per level.', base: 60, max: 8 },
+    { id: 'mandibles', name: 'Strong Mandibles', desc: 'Each trip carries 40% more, so piles empty faster.', base: 90, max: 8 },
+    { id: 'scent', name: 'Lasting Scent', desc: 'Trails fade slower, so ants keep finding food.', base: 70, max: 5 },
+    { id: 'legs', name: 'Swift Legs', desc: 'All ants walk and dig 12% faster.', base: 120, max: 8 },
+    { id: 'galleries', name: 'Dense Galleries', desc: 'Chambers house 20% more ants.', base: 150, max: 10 },
+    { id: 'armor', name: 'Soldier Armor', desc: 'Soldiers get 30% more health and bite.', base: 180, max: 8 },
+    { id: 'mound', name: 'High Mound', desc: 'Rain floods your entrances 18% less.', base: 140, max: 5 },
+    { id: 'lore', name: 'Fungus Lore', desc: 'Fungus gardens grow food 50% faster.', base: 220, max: 8 },
+    { id: 'fat', name: 'Lean Living', desc: 'Ants eat 12% less, all year.', base: 260, max: 6 },
   ];
   function upCost(u, lvl) { return Math.round(u.base * Math.pow(1.9, lvl)); }
 
@@ -73,7 +73,7 @@
     { text: 'Dig a Food Store: tap Chamber, pick Store, tap soil near a tunnel.', check: s => s.zoneDug[Z_STORE] >= 8, prog: s => [s.zoneDug[Z_STORE], 8] },
     { text: 'Dig a Nursery so the queen can raise more brood.', check: s => s.zoneDug[Z_NURS] >= 8, prog: s => [s.zoneDug[Z_NURS], 8] },
     { text: 'Grow to 25 ants.', check: s => s.n >= 25, prog: s => [s.n, 25] },
-    { text: 'Open the Clover Patch (Shop, Territory).', check: s => s.unlocked[1], prog: s => [s.unlocked[1] ? 1 : 0, 1] },
+    { text: 'Open the Clover Patch in the Shop. Tip: raise Save food in Colony.', check: s => s.unlocked[1], prog: s => [s.unlocked[1] ? 1 : 0, 1] },
     { text: 'Dig a Fungus Garden. Leaves become food there.', check: s => s.zoneDug[Z_GARDEN] >= 8, prog: s => [s.zoneDug[Z_GARDEN], 8] },
     { text: 'Survive your first winter. Stock the stores!', check: s => s.stats.winters >= 1, prog: s => [s.stats.winters, 1] },
     { text: 'Grow to 100 ants.', check: s => s.n >= 100, prog: s => [s.n, 100] },
@@ -104,12 +104,12 @@
       role: new Uint8Array(MAXA), st: new Uint8Array(MAXA), carry: new Uint8Array(MAXA), under: new Uint8Array(MAXA),
       at: new Float32Array(MAXA), hp: new Float32Array(MAXA), tx: new Int16Array(MAXA), ty: new Int16Array(MAXA), cv: new Float32Array(MAXA),
       head: new Int32Array(NS), next: new Int32Array(MAXA),
-      food: 40, mulch: 0, piles: [], enemies: [], brood: [],
-      mix: [70, 10, 20], up: {}, unlocked: [true, false, false, false, false],
+      food: 50, mulch: 0, piles: [], enemies: [], brood: [],
+      mix: [70, 10, 20], reserve: 0, up: {}, unlocked: [true, false, false, false, false],
       time: 0, tick: 0, layT: 0, starveT: 0, attack: false,
       rain: null, waterVol: 0, floodN: 0, floodOrder: [], nextRain: 220,
       nextSpider: 0, nextRaid: 0, raidWarned: false, raidCount: 0, raidActive: null,
-      rival: { alive: true, hp: 600, mhp: 600, defT: 0 },
+      rival: { alive: true, hp: 3000, mhp: 3000, defT: 0 },
       roleCount: [0, 0, 0], stCount: new Int32Array(9), diggers: 0,
       zoneDug: [0, 0, 0, 0, 0], tunnels: 0, chamberCells: 0, housing: 0, storeCap: 0, broodCap: 0, markedCount: 0, frontier: false,
       entrances: [], dirty: true, changed: [],
@@ -118,14 +118,15 @@
     };
     for (const u of UPGRADES) s.up[u.id] = 0;
     genMap(s);
+    s.year = 1;
     s.nextSpider = SEASON_LEN * 1.1; // first spider in early summer
     s.nextRaid = SEASON_LEN * 2.2;   // first raid in autumn of year one
     recompute(s);
-    for (let i = 0; i < 6; i++) spawnAnt(s, R_W);
+    for (let i = 0; i < 9; i++) spawnAnt(s, R_W);
     for (let i = 0; i < 2; i++) spawnAnt(s, R_SC);
     // starter food so the first minute shows a trail
-    addPile(s, 'seed', 56, 24, 40);
-    addPile(s, 'leaf', 40, 27, 25);
+    addPile(s, 'seed', 56, 24, 60);
+    addPile(s, 'seed', 42, 27, 40);
     return s;
   }
 
@@ -208,8 +209,8 @@
     for (let x = 0; x < W; x++) if (cell[SURF * W + x] === TUN && cell[(SURF - 1) * W + x] === GRASS && areaOpen(s, x)) s.entrances.push(x);
     s.tunnels = tun; s.chamberCells = ch; s.zoneDug = zd; s.markedCount = marked;
     const gal = 1 + 0.2 * s.up.galleries;
-    s.housing = Math.floor(6 + 1.5 * ch * gal + 0.3 * (tun - ch));
-    s.storeCap = 50 + 40 * zd[Z_STORE];
+    s.housing = Math.floor(8 + 1.0 * ch * gal + 0.2 * (tun - ch));
+    s.storeCap = 60 + 20 * zd[Z_STORE];
     s.broodCap = 3 + Math.floor(0.6 * zd[Z_NURS]);
     s.mulchCap = 15 * zd[Z_GARDEN];
     bfs(s, s.dEnt, i => i < (SURF + 1) * W && s.entrances.indexOf(i % W) >= 0);
@@ -479,7 +480,7 @@
               if (diggers < maxDig && s.dDig[(s.ay[i] | 0) * W + (s.ax[i] | 0)] >= 0) { s.st[i] = S_DIG; diggers++; }
               else if (forage && out[R_W] < rc[R_W] * 0.8) { s.st[i] = S_OUT; out[R_W]++; }
             } else if (role === R_SC) {
-              if (forage && s.rand() < 0.5) { s.st[i] = S_OUT; out[R_SC]++; }
+              if (forage) { s.st[i] = S_OUT; out[R_SC]++; }
             } else if (role === R_S) {
               const patrol = forage && out[R_S] < rc[R_S] * 0.25;
               if ((surfaceThreat && out[R_S] < rc[R_S]) || patrol) { s.st[i] = S_OUT; out[R_S]++; }
@@ -504,7 +505,7 @@
           if (!followed) s.aa[i] += (s.rand() - 0.5) * (scout ? 0.18 : 0.26);
           const e = nearestEntrance(s, s.ax[i]);
           const dHome = Math.hypot(e + 0.5 - s.ax[i], SURF - s.ay[i]);
-          const leash = scout ? 60 : 20 + s.at[i] * 0.15;
+          const leash = scout ? 60 : 28 + s.at[i] * 0.2;
           if (!followed && dHome > leash) headToward(s, i, e + 0.5, SURF, 0.15);
           // flee spiders
           for (const en of s.enemies) if (en.k === 0 && Math.abs(en.x - s.ax[i]) < 3 && Math.abs(en.y - s.ay[i]) < 3) { s.aa[i] = Math.atan2(s.ay[i] - en.y, s.ax[i] - en.x); break; }
@@ -513,14 +514,14 @@
           const str = Math.exp(-s.at[i] / 22);
           if (ph[ci] < str) ph[ci] = str;
           if ((i + s.tick) % 3 === 0) {
-            let sm = null, sd = scout ? 5 : 4;
+            let sm = null, sd = scout ? 9 : 6;
             for (const p of s.piles) { if (p.amt <= 0) continue; const d = Math.abs(p.x - s.ax[i]) + Math.abs(p.y - s.ay[i]); if (d < sd) { sd = d; sm = p; } }
             if (sm) headToward(s, i, sm.x, sm.y, 0.5);
             for (const p of s.piles) {
               if (p.amt > 0 && Math.abs(p.x - s.ax[i]) < 1.3 && Math.abs(p.y - s.ay[i]) < 1.3) {
-                const take = Math.min(p.amt, 1); p.amt -= take;
+                const take = Math.min(p.amt, (1 + 0.4 * s.up.mandibles) * (scout ? 0.7 : 1)); p.amt -= take;
                 s.carry[i] = 1 + FOOD_TYPES.indexOf(p.type);
-                s.cv[i] = take * (1 + 0.4 * s.up.mandibles) * (scout ? 0.7 : 1);
+                s.cv[i] = take;
                 s.st[i] = S_RETURN; s.at[i] = 0; s.aa[i] += Math.PI;
                 break;
               }
@@ -596,7 +597,7 @@
           const d = Math.hypot(tx - s.ax[i], ty - s.ay[i]);
           if (d > 0.7) { headToward(s, i, tx, ty, 0.35); s.aa[i] += (s.rand() - 0.5) * 0.3; stepSurface(s, i, spd, true); }
           if (!best && Math.hypot(MOUND.x - s.ax[i], MOUND.y - s.ay[i]) < 2.2) {
-            s.rival.hp -= 5 * (1 + 0.3 * s.up.armor) * DT;
+            s.rival.hp -= 2 * (1 + 0.3 * s.up.armor) * DT;
           }
           break;
         }
@@ -639,7 +640,7 @@
     // brood develops
     for (let k = s.brood.length - 1; k >= 0; k--) {
       const b = s.brood[k]; b.t += DT;
-      if (b.t >= (b.r === R_S ? 50 : 35)) {
+      if (b.t >= (b.r === R_S ? 40 : 25)) {
         s.brood.splice(k, 1);
         const at = s.zoneDug[Z_NURS] ? randTunnel(s, Z_NURS) : undefined;
         spawnAnt(s, b.r, at); s.stats.born++;
@@ -656,11 +657,16 @@
     const all = have[0] + have[1] + have[2] + 1;
     let r = 0, worst = -1e9;
     for (let k = 0; k < 3; k++) { const def = s.mix[k] / tot * all - have[k]; if (s.mix[k] > 0 && def > worst) { worst = def; r = k; } }
-    if (s.food < EGG_COST[r]) return;
+    const reserve = 3 + (s.upkeep || 0) * 30 + s.reserve * s.storeCap;
+    if (s.food < EGG_COST[r] + reserve) return;
+    // don't grow into starvation: pause while the colony eats more than it brings in
+    if (s.n > 30 && s.incomeEMA < (s.upkeep || 0) * 1.05 && s.food < s.storeCap * 0.5 && !s.rain) return;
     s.food -= EGG_COST[r]; s.layT = 0;
     s.brood.push({ r, t: 0 });
   }
 
+  // a bigger colony spends more per ant: longer tunnels, more nurses, more waste
+  function overhead(s) { return 1 + s.n / 250; }
   function economyStep(s) {
     // fungus garden
     if (s.zoneDug[Z_GARDEN] && s.mulch > 0) {
@@ -671,13 +677,13 @@
     }
     // upkeep
     const rc = s.roleCount;
-    let up = (rc[0] * 0.004 + rc[2] * 0.005 + rc[1] * 0.011) * (1 - 0.15 * s.up.fat) * (s.season === 3 ? 0.55 : 1);
+    let up = (rc[0] * 0.007 + rc[2] * 0.009 + rc[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat) * (s.season === 3 ? 0.55 : 1);
     s.upkeep = up;
     s.food -= up * DT;
     if (s.food < 0) {
       s.food = 0;
       s.starveT += DT;
-      if (s.starveT > 3 && s.n > 0) {
+      if (s.starveT > 6 && s.n > 0) {
         s.starveT = 0;
         let k = -1; for (let i = 0; i < s.n; i++) if (s.role[i] === R_S) { k = i; break; }
         killAnt(s, k >= 0 ? k : (s.rand() * s.n) | 0);
@@ -685,18 +691,23 @@
       }
     } else s.starveT = 0;
     // a lone queen lives off her wing muscles
-    if (s.n === 0 && s.brood.length === 0 && s.food < EGG_COST[0]) s.food += 0.2 * DT;
+    if (s.n < 3 && s.food < 15) s.food += 0.15 * DT;
     // food spawning
     if (s.season !== 3) {
       const mult = s.season === 1 ? 1.35 : 1;
       for (let k = 0; k < AREAS.length; k++) {
         if (!s.unlocked[k]) continue;
-        if (s.rand() < DT / (16 / mult)) spawnFood(s, k);
+        if (s.rand() < DT / (18 / mult)) spawnFood(s, k);
       }
     }
     // leaves fall in autumn
     if (s.season === 2 && s.rand() < DT / 25) spawnLeafAnywhere(s);
-    for (let k = s.piles.length - 1; k >= 0; k--) if (s.piles[k].amt <= 0) s.piles.splice(k, 1);
+    for (let k = s.piles.length - 1; k >= 0; k--) {
+      const p = s.piles[k];
+      p.age = (p.age || 0) + DT;
+      // untouched food spoils or gets carried off by others, making room for new finds
+      if (p.amt <= 0 || (p.amt >= p.max && p.age > 110 && p.type !== 'protein')) s.piles.splice(k, 1);
+    }
   }
   function spawnLeafAnywhere(s) {
     const open = AREAS.map((a, k) => k).filter(k => s.unlocked[k]);
@@ -721,7 +732,7 @@
       const inten = s.season === 2 ? 1.2 : 0.8;
       s.rain = { t: 0, dur: 25 + s.rand() * 25, inten };
       s.rainFloodedChamber = false;
-      const gap = s.season === 2 ? 70 : s.season === 1 ? 200 : 120;
+      const gap = s.season === 2 ? 90 : s.season === 1 ? 200 : 130;
       s.nextRain = s.time + gap + s.rand() * gap;
       s.events.push({ type: 'rain', msg: 'Rain! Water will pour into your entrances.' });
     }
@@ -758,12 +769,13 @@
     // raids
     if (s.rival.alive && s.season !== 3) {
       if (!s.raidWarned && s.time > s.nextRaid - 10) { s.raidWarned = true; s.events.push({ type: 'raidWarn', msg: 'Black ants are massing on the Rival Hill!' }); }
-      if (s.time > s.nextRaid) {
-        const size = Math.min(45, 3 + s.raidCount * 2 + Math.floor((year - 1) * 1.5));
+      if (s.time > s.nextRaid && s.n < 20) { s.nextRaid = s.time + 60; s.raidWarned = false; }
+      else if (s.time > s.nextRaid) {
+        const size = Math.min(40, 2 + s.raidCount + year);
         s.raidActive = { size, left: size, foodLost: 0 };
         for (let k = 0; k < size; k++) s.enemies.push({ k: 1, x: MOUND.x + (s.rand() - 0.5) * 3, y: MOUND.y + (s.rand() - 0.5) * 3, hp: 7 + year, mhp: 7 + year, a: 0, cd: 0, carry: 0, wait: k * 0.35 });
         s.raidCount++; s.raidWarned = false;
-        s.nextRaid = s.time + 170 + s.rand() * 90;
+        s.nextRaid = s.time + 200 + s.rand() * 100;
         s.events.push({ type: 'raid', msg: 'Raid! Black ants are coming for your food.' });
       }
     }
@@ -771,14 +783,14 @@
     if (s.attack && s.rival.alive) {
       s.rival.defT += DT;
       const defenders = s.enemies.filter(e => e.k === 2).length;
-      if (s.rival.defT > 1.2 && defenders < 8 + s.year * 2) {
+      if (s.rival.defT > 1.0 && defenders < 10 + s.year * 3) {
         s.rival.defT = 0;
-        s.enemies.push({ k: 2, x: MOUND.x + (s.rand() - 0.5) * 2, y: MOUND.y + (s.rand() - 0.5) * 2, hp: 7 + year, mhp: 7 + year, a: 0, cd: 0 });
+        s.enemies.push({ k: 2, x: MOUND.x + (s.rand() - 0.5) * 2, y: MOUND.y + (s.rand() - 0.5) * 2, hp: 8 + 2 * year, mhp: 8 + 2 * year, a: 0, cd: 0 });
       }
       if (s.rival.hp <= 0) conquer(s);
       if (s.roleCount[R_S] === 0) { s.attack = false; s.events.push({ type: 'raidFail', msg: 'Your army fell. The attack is over.' }); }
     } else if (s.rival.alive) {
-      s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 2 * DT);
+      s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 5 * DT);
     }
     const armor = 1 + 0.3 * s.up.armor;
     for (let k = s.enemies.length - 1; k >= 0; k--) {
@@ -816,7 +828,7 @@
     const open = []; for (let x = 0; x < W; x++) if (s.unlocked[COL_AREA[x]]) open.push(x);
     const x = open[(s.rand() * open.length) | 0];
     const hp = 45 * (1 + 0.45 * (s.year - 1));
-    s.enemies.push({ k: 0, x: x + 0.5, y: 1, hp, mhp: hp, a: Math.PI / 2, cd: 0, life: 110 });
+    s.enemies.push({ k: 0, x: x + 0.5, y: 1, hp, mhp: hp, a: Math.PI / 2, cd: 0, life: 75 });
     s.events.push({ type: 'spider', msg: 'A spider is hunting on the surface!' });
   }
   function moveEnemy(s, e, spd, ignoreLock) {
@@ -828,11 +840,12 @@
     if (e.life <= 0) { e.a = -Math.PI / 2; moveEnemy(s, e, 2.5); if (e.y < 1.2) e.gone = true; return; }
     if (target >= 0 && td < 0.8 && e.cd <= 0) {
       s.hp[target] -= 12;
-      if (s.hp[target] <= 0) { killAnt(s, target); e.cd = 1.6; }
+      if (s.hp[target] <= 0) { killAnt(s, target); e.cd = 7; }
       else e.cd = 0.5;
       return;
     }
-    if (e.cd > 0.6) return; // eating
+    if (e.cd > 0.6) { e.eating = true; return; } // eating
+    e.eating = false;
     // hunt nearest ant within 9
     let best = -1, bd = 9;
     antsNear(s, e.x, e.y, 9, (i, d) => { if (d < bd) { bd = d; best = i; } });
@@ -843,8 +856,8 @@
   function raiderStep(s, e, target, td, k) {
     e.cd -= DT;
     if (target >= 0 && td < 0.9 && !e.carry) {
-      if (e.cd <= 0) { s.hp[target] -= 3; e.cd = 0.8; if (s.hp[target] <= 0) killAnt(s, target); }
-      return;
+      if (e.cd <= 0) { s.hp[target] -= 2; e.cd = 1.4; if (s.hp[target] <= 0) killAnt(s, target); }
+      if (s.role[target] === R_S) return;
     }
     if (e.carry) {
       e.a += angDiff(e.a, Math.atan2(MOUND.y - e.y, MOUND.x - e.x)) * 0.2;
@@ -982,7 +995,7 @@
       cell: rle(s.cell), zone: rle(s.zone), mark: rle(s.mark),
       food: s.food, mulch: s.mulch, ants: rc, brood: s.brood.map(b => [b.r, Math.round(b.t)]),
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
-      mix: s.mix, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
+      mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
       nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
@@ -994,13 +1007,14 @@
     unrle(d.cell, s.cell); unrle(d.zone, s.zone); if (d.mark) unrle(d.mark, s.mark);
     s.food = d.food || 0; s.mulch = d.mulch || 0;
     if (d.mix) s.mix = d.mix;
+    if (d.reserve != null) s.reserve = d.reserve;
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
     if (d.rival) Object.assign(s.rival, d.rival);
     for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'goal', 'incomeEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
-    s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season;
+    s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
     recompute(s);
     const ants = d.ants || [6, 0, 2];
     for (let r = 0; r < 3; r++) for (let k = 0; k < ants[r]; k++) spawnAnt(s, r, randTunnel(s, 0));
@@ -1016,7 +1030,7 @@
     const startFood = s.food, startN = s.n;
     const income = s.incomeEMA * 0.5;
     const rc = s.roleCount = [0, 0, 0]; for (let i = 0; i < s.n; i++) rc[s.role[i]]++;
-    const upkeep = (rc[0] * 0.004 + rc[2] * 0.005 + rc[1] * 0.011) * (1 - 0.15 * s.up.fat);
+    const upkeep = (rc[0] * 0.007 + rc[2] * 0.009 + rc[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat);
     let food = s.food + (income - upkeep) * t;
     // gardens finish their mulch
     if (s.zoneDug[Z_GARDEN] && s.mulch > 0) { const used = Math.min(s.mulch, s.zoneDug[Z_GARDEN] * 0.03 * (1 + 0.5 * s.up.lore) * t); s.mulch -= used; food += used * 1.8; }
