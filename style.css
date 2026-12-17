@@ -103,3 +103,6 @@ p.help { margin: 4px 0 8px; opacity: .8; font-size: 13px; }
   .ib { width: 34px; height: 34px; border-radius: 10px; }
   .btns { gap: 4px; }
 }
+#bDesert { display: block; margin: 10px auto 0; }
+.big.alt { background: linear-gradient(180deg, #c98a3a, #7a4a18); box-shadow: 0 8px 30px rgba(200, 130, 40, .3); }
+#bPlay { display: block; margin: 0 auto; }

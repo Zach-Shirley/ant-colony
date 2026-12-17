@@ -20,6 +20,22 @@
     { id: 'picnic', name: 'Picnic Blanket', x0: 80, x1: 96, cost: 2000, ants: 150, food: { crumb: 4, berry: 1 }, piles: 3, size: [60, 100] },
     { id: 'rival', name: 'Rival Hill', x0: 0, x1: 16, cost: -1, ants: 0, food: { seed: 3, berry: 2 }, piles: 3, size: [50, 90] },
   ];
+  // second map: a desert. Same layout, different food, weather and hunter.
+  const BIOMES = {
+    meadow: { name: 'Meadow', areas: null, rainGap: 1, rainInt: 1, rainDur: 1, leafFall: true, hunter: 'spider', hunterHp: 1, heat: 1, stones: 30, rocks: 34 },
+    desert: {
+      name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', hunterHp: 1.35, heat: 0.78, stones: 44, rocks: 46,
+      areas: [
+        { name: 'Home Dune', food: { seed: 4, leaf: 1, protein: 0.6 } },
+        { name: 'Cactus Patch', food: { berry: 3, seed: 2 } },
+        { name: 'Dry Wash', food: { seed: 3, protein: 1.5, leaf: 1 } },
+        { name: 'Old Camp', food: { crumb: 4, berry: 1 } },
+        { name: 'Rival Hill', food: { seed: 3, protein: 1 } },
+      ],
+    },
+  };
+  function biome(s) { return BIOMES[s.biome] || BIOMES.meadow; }
+  function areaName(s, k) { const b = biome(s); return b.areas ? b.areas[k].name : AREAS[k].name; }
   const FOOD = {
     seed: { val: 2, mulch: 0 },
     leaf: { val: 1, mulch: 2 },
@@ -99,10 +115,10 @@
   function colArea(x) { for (let k = 0; k < AREAS.length; k++) if (x >= AREAS[k].x0 && x < AREAS[k].x1) return k; return 0; }
   const COL_AREA = new Uint8Array(W); for (let x = 0; x < W; x++) COL_AREA[x] = colArea(x);
 
-  function create(seed) {
+  function create(seed, biomeId) {
     seed = seed >>> 0 || ((Math.random() * 1e9) >>> 0);
     const s = {
-      seed, rand: mulberry(seed ^ 0x9e3779b9),
+      seed, biome: BIOMES[biomeId] ? biomeId : 'meadow', rand: mulberry(seed ^ 0x9e3779b9),
       cell: new Uint8Array(N), zone: new Uint8Array(N), mark: new Uint8Array(N), markOK: new Uint8Array(N), unconnected: 0, dig: new Float32Array(N),
       pf: new Float32Array(NS), ph: new Float32Array(NS), water: new Uint8Array(N),
       dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N),
@@ -158,7 +174,8 @@
       cell[i] = c >= 5 ? CLAY : c <= 2 ? SOIL : cell[i];
     }
     // rock blobs
-    for (let k = 0; k < 34; k++) {
+    const B = biome(s);
+    for (let k = 0; k < B.rocks; k++) {
       const cx = Math.floor(r() * W), cy = SURF + 6 + Math.floor(r() * (H - SURF - 7)), rad = 0.8 + r() * 2.4;
       if (Math.abs(cx - ENTRANCE_X) < 8 && cy < SURF + 14) continue;
       for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad * 1.4); x <= cx + rad * 1.4; x++) {
@@ -170,7 +187,7 @@
     // bottom row is bedrock
     for (let x = 0; x < W; x++) cell[(H - 1) * W + x] = ROCK;
     // surface pebbles
-    for (let k = 0; k < 30; k++) {
+    for (let k = 0; k < B.stones; k++) {
       const cx = r() * W, cy = 2 + r() * (SURF - 6), rx = 1.5 + r() * 1.3, ry = rx * (0.75 + r() * 0.4);
       if (Math.abs(cx - ENTRANCE_X) < 10 && cy > SURF - 15) continue;
       if (Math.abs(cx - MOUND.x) < 4 && Math.abs(cy - MOUND.y) < 4) continue;
@@ -325,7 +342,8 @@
   }
   function speed(s, i) {
     const base = s.role[i] === R_SC ? 3.4 : s.role[i] === R_S ? 2.5 : 2.7;
-    return base * (1 + 0.12 * s.up.legs);
+    // desert summer: hot sand slows foragers on the surface
+    return base * (1 + 0.12 * s.up.legs) * (!s.under[i] && s.season === 1 ? biome(s).heat : 1);
   }
   function nearestEntrance(s, x) {
     let best = ENTRANCE_X, bd = 1e9;
@@ -455,7 +473,7 @@
     const A = AREAS[k];
     const mine = s.piles.filter(p => p.x >= A.x0 && p.x < A.x1);
     if (mine.length >= A.piles) return;
-    const w = A.food, tot = Object.values(w).reduce((a, b) => a + b, 0);
+    const bA = biome(s).areas, w = bA ? bA[k].food : A.food, tot = Object.values(w).reduce((a, b) => a + b, 0);
     let r = s.rand() * tot, type = 'seed';
     for (const t in w) { r -= w[t]; if (r <= 0) { type = t; break; } }
     for (let tries = 0; tries < 20; tries++) {
@@ -754,7 +772,7 @@
       }
     }
     // leaves fall in autumn
-    if (s.season === 2 && s.rand() < DT / 25) spawnLeafAnywhere(s);
+    if (s.season === 2 && s.rand() < DT / 25) { if (biome(s).leafFall) spawnLeafAnywhere(s); else for (let k = 0; k < 4; k++) if (s.unlocked[k]) spawnFood(s, k); }
     for (let k = s.piles.length - 1; k >= 0; k--) {
       const p = s.piles[k];
       p.age = (p.age || 0) + DT;
@@ -782,12 +800,12 @@
         s.rain = null; s.events.push({ type: 'rainEnd', msg: 'The rain stopped.' });
       }
     } else if (s.time > s.nextRain && s.season !== 3) {
-      const inten = s.season === 2 ? 1.2 : 0.8;
-      s.rain = { t: 0, dur: 25 + s.rand() * 25, inten };
+      const B = biome(s), inten = (s.season === 2 ? 1.2 : 0.8) * B.rainInt;
+      s.rain = { t: 0, dur: (25 + s.rand() * 25) * B.rainDur, inten };
       s.rainFloodedChamber = false;
-      const gap = s.season === 2 ? 90 : s.season === 1 ? 200 : 130;
+      const gap = (s.season === 2 ? 90 : s.season === 1 ? 200 : 130) * B.rainGap;
       s.nextRain = s.time + gap + s.rand() * gap;
-      s.events.push({ type: 'rain', msg: 'Rain! Water will pour into your entrances.' });
+      s.events.push({ type: 'rain', msg: B.rainInt > 1 ? 'Flash flood! A desert storm is pouring into your entrances.' : 'Rain! Water will pour into your entrances.' });
     }
     // drain
     if (s.waterVol > 0) s.waterVol = Math.max(0, s.waterVol - (0.06 + 0.006 * s.waterVol) * DT);
@@ -864,7 +882,7 @@
       e.hp -= dmg * DT;
       if (e.hp <= 0) {
         s.enemies.splice(k, 1);
-        if (e.k === 0) { s.stats.spiders++; addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, e.y | 0), 30); s.events.push({ type: 'kill', msg: 'Spider killed! Its body is food now.' }); }
+        if (e.k === 0) { s.stats.spiders++; addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, e.y | 0), 30); s.events.push({ type: 'kill', msg: biome(s).hunter === 'spider' ? 'Spider killed! Its body is food now.' : 'Scorpion killed! Its body is food now.' }); }
         else if (e.k === 3) { s.stats.armyKills++; if ((s.stats.armyKills & 3) === 0) addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, Math.max(0, e.y | 0)), 6); }
         else if (e.k === 1) { if (s.raidActive) s.raidActive.left--; if (e.carry) s.food = Math.min(s.storeCap, s.food + e.carry); addPile(s, 'protein', Math.max(0, e.x | 0), Math.min(SURF - 2, e.y | 0), 2); checkRaidEnd(s); }
         continue;
@@ -887,9 +905,9 @@
   function spawnSpider(s) {
     const open = []; for (let x = 0; x < W; x++) if (s.unlocked[COL_AREA[x]]) open.push(x);
     const x = open[(s.rand() * open.length) | 0];
-    const hp = 45 * (1 + 0.45 * (s.year - 1));
+    const hp = 45 * (1 + 0.45 * (s.year - 1)) * biome(s).hunterHp;
     s.enemies.push({ k: 0, x: x + 0.5, y: 1, hp, mhp: hp, a: Math.PI / 2, cd: 0, life: 75 });
-    s.events.push({ type: 'spider', msg: 'A spider is hunting on the surface!' });
+    s.events.push({ type: 'spider', msg: `A ${biome(s).hunter} is hunting on the surface!` });
   }
   function moveEnemy(s, e, spd, ignoreLock) {
     const nx = e.x + Math.cos(e.a) * spd * DT, ny = e.y + Math.sin(e.a) * spd * DT;
@@ -1147,12 +1165,12 @@
       food: s.food, mulch: s.mulch, ants: rc, brood: s.brood.map(b => [b.r, Math.round(b.t)]),
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
-      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters, honeypots: s.honeypots,
+      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, biome: s.biome, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters, honeypots: s.honeypots,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
   function deserialize(d) {
-    const s = create(d.seed);
+    const s = create(d.seed, d.biome);
     s.n = 0; s.piles = []; s.enemies = [];
     s.time = d.time || 0;
     unrle(d.cell, s.cell); unrle(d.zone, s.zone); if (d.mark) unrle(d.mark, s.mark);
@@ -1231,7 +1249,7 @@
   G.AntSim = {
     W, SURF, H, N, NS, GRASS, SOIL, CLAY, ROCK, TUN, STONE, Z_NONE, Z_QUEEN, Z_NURS, Z_STORE, Z_GARDEN,
     R_W, R_S, R_SC, S_IDLE, S_OUT, S_SEARCH, S_RETURN, S_CARRYIN, S_DIG, S_HOME, S_GUARD, S_RAID, MAXA, DT,
-    raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
+    BIOMES, biome, areaName, raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
     create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
     serialize, deserialize, offline, diggable, shapeChamber,

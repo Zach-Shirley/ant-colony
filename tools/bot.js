@@ -2,7 +2,7 @@
 const A = require('../src/sim.js');
 const { W, H, SURF, TUN } = A;
 const seed = +process.argv[2] || 7, HOURS = +process.argv[3] || 3;
-const s = A.create(seed);
+const s = A.create(seed, process.env.BIOME);
 const log = [], t0 = Date.now();
 let lastGoal = 0, chamberCount = 0, sumpYear = 0;
 function free(i) { return s.cell[i] !== TUN && !s.mark[i]; }

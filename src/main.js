@@ -122,16 +122,19 @@
   }
   const aa = f => { const a = (f - 0.5) / 0.07 + 0.5; return a < 0 ? 0 : a > 1 ? 1 : a; };
   const GRASS_BASE = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]];
+  const SAND_BASE = [[206, 172, 118], [196, 170, 112], [190, 156, 104], [210, 178, 126], [184, 150, 102]];
   function paint(x0, y0, x1, y1) {
     x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1);
     const pw = (x1 - x0 + 1) * CR, ph = (y1 - y0 + 1) * CR;
     buildMasks();
+    const D = desert(), ST = D ? [176, 118, 84] : [134, 129, 120], RK = D ? [150, 104, 78] : [104, 99, 94];
+    const SO = D ? [178, 124, 74, 50, 36, 22] : [122, 80, 48, 40, 30, 18], CL = D ? [222, 206, 178] : null;
     const img = tx.createImageData(pw, ph), d = img.data;
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const under = cy >= SURF;
       const nSt = under ? 0 : cnt(STONE, cx, cy), stShadow = !under && near(STONE, cx - 1, cy - 1, 2) && cnt(STONE, cx, cy) < 25;
       const zUni = under ? zoneUni(cx, cy) : 0, nCl = under ? cnt(CLAY, cx, cy) : 0, nRk = under ? cnt(ROCK, cx, cy) : 0, nTn = under ? cnt(TUN, cx, cy) : 0;
-      const gb = GRASS_BASE[A.COL_AREA[cx]] || GRASS_BASE[0];
+      const GB = D ? SAND_BASE : GRASS_BASE, gb = GB[A.COL_AREA[cx]] || GB[0];
       for (let py = 0; py < CR; py++) {
         const Y = cy * CR + py, row = ((Y - y0 * CR) * pw + (cx - x0) * CR) * 4;
         for (let px = 0; px < CR; px++) {
@@ -147,24 +150,24 @@
               if (f > 0.4) {
                 const a = aa(f), up = full ? 0 : f - wob - field(STONE, X, Y - 6), dn = full ? 0 : f - wob - field(STONE, X, Y + 6);
                 let l = (0.9 + n * 0.22 + gr * 0.05 + Math.max(0, up) * 0.6 - Math.max(0, dn) * 0.55) * (1 - 0.22 * Math.max(0, 1 - (f - 0.5) / 0.1));
-                const sr = 134 * l, sg = 129 * l, sb = 120 * l;
+                const sr = ST[0] * l, sg = ST[1] * l, sb = ST[2] * l;
                 r += (sr - r) * a; g += (sg - g) * a; b += (sb - b) * a;
               }
             }
             if (cy === SURF - 1 && py >= CR - 3) { r *= 0.8; g *= 0.75; b *= 0.7; }
           } else {
             const dep = (Y / CR - SURF) / (H - SURF), m = 0.88 + n * 0.24 + gr * 0.08;
-            r = (122 - dep * 40) * m; g = (80 - dep * 30) * m; b = (48 - dep * 18) * m;
+            r = (SO[0] - dep * SO[3]) * m; g = (SO[1] - dep * SO[4]) * m; b = (SO[2] - dep * SO[5]) * m;
             if (nCl) {
               const a = nCl === 25 ? 1 : Math.min(1, Math.max(0, (field(CLAY, X, Y) + wob - 0.42) / 0.16));
-              if (a > 0) { r += ((150 - dep * 40) * m - r) * a; g += ((80 - dep * 25) * m - g) * a; b += ((54 - dep * 15) * m - b) * a; }
+              if (a > 0) { if (CL) { r += ((CL[0] - dep * 50) * m - r) * a; g += ((CL[1] - dep * 50) * m - g) * a; b += ((CL[2] - dep * 45) * m - b) * a; } else { r += ((150 - dep * 40) * m - r) * a; g += ((80 - dep * 25) * m - g) * a; b += ((54 - dep * 15) * m - b) * a; } }
             }
             if (nRk) {
               const full = nRk === 25, f = full ? 1 : field(ROCK, X, Y) + wob;
               if (f > 0.4) {
                 const a = aa(f), up = full ? 0 : f - wob - field(ROCK, X, Y - 6), dn = full ? 0 : f - wob - field(ROCK, X, Y + 6);
                 const l = (0.88 + n * 0.22 + gr * 0.05 + Math.max(0, up) * 0.5 - Math.max(0, dn) * 0.6) * (1 - 0.3 * Math.max(0, 1 - (f - 0.5) / 0.1));
-                r += (104 * l - r) * a; g += (99 * l - g) * a; b += (94 * l - b) * a;
+                r += (RK[0] * l - r) * a; g += (RK[1] * l - g) * a; b += (RK[2] * l - b) * a;
               }
             }
             if (nTn) {
@@ -180,7 +183,7 @@
                 r += (tr - r) * a; g += (tg - g) * a; b += (tb - b) * a;
               }
             }
-            if (cy === SURF && py < 3 && !(s.cell[cy * W + cx] === TUN)) { r = r * 0.5 + 35; g = g * 0.5 + 60; b = b * 0.5 + 20; }
+            if (cy === SURF && py < 3 && !(s.cell[cy * W + cx] === TUN)) { if (D) { r = r * 0.6 + 70; g = g * 0.6 + 55; b = b * 0.6 + 35; } else { r = r * 0.5 + 35; g = g * 0.5 + 60; b = b * 0.5 + 20; } }
           }
           d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
         }
@@ -193,6 +196,12 @@
       const i = cy * W + cx, px = cx * C, py = cy * C, c = s.cell[i];
       if (cy < SURF) {
         if (c === STONE || near(STONE, cx, cy, 0)) continue;
+        if (D) {
+          tx.strokeStyle = 'rgba(120,84,44,.22)'; tx.lineWidth = 0.5; tx.beginPath(); const ry = py + 2 + hash(i, 3) * 6; tx.moveTo(px, ry); tx.quadraticCurveTo(px + 5, ry - 1.2, px + C, ry); tx.stroke();
+          if (hash(i, 20) < 0.05) { tx.strokeStyle = 'rgba(150,130,60,.8)'; tx.lineWidth = 0.5; tx.beginPath(); const fx = px + 2 + hash(i, 22) * 6, fy = py + 3 + hash(i, 23) * 5; for (let k = -2; k <= 2; k++) { tx.moveTo(fx, fy); tx.lineTo(fx + k * 0.9, fy - 2.5 + Math.abs(k) * 0.4); } tx.stroke(); }
+          else if (hash(i, 24) < 0.012) { const fx = px + 4, fy = py + 6; tx.fillStyle = '#4f7a3a'; tx.beginPath(); if (tx.roundRect) { tx.roundRect(fx - 1, fy - 5, 2.2, 6, 1.1); tx.roundRect(fx - 3, fy - 3.5, 1.5, 3, 0.75); tx.roundRect(fx + 1.8, fy - 4, 1.5, 3, 0.75); } else tx.rect(fx - 1, fy - 5, 2, 6); tx.fill(); tx.fillStyle = '#e88aa8'; tx.beginPath(); tx.arc(fx + 0.1, fy - 5.2, 0.8, 0, 7); tx.fill(); }
+          continue;
+        }
         tx.fillStyle = 'rgba(30,62,20,.5)';
         for (let k = 0; k < 4; k++) tx.fillRect(px + 1 + hash(i, k + 3) * 7.5, py + hash(i, k + 7) * 7, 0.7, 1.5 + hash(i, k + 9) * 2);
         tx.fillStyle = 'rgba(150,200,90,.35)';
@@ -395,7 +404,7 @@
     const x = p.x * C, y = p.y * C, f = Math.sqrt(p.amt / p.max), r = 3 + 7 * f;
     const col = CARRY_COL[p.type];
     if (p.type === 'leaf') {
-      ctx.fillStyle = '#5aa63a';
+      ctx.fillStyle = desert() ? '#c9b46a' : '#5aa63a';
       for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(x + (k - 1) * r * 0.5, y + (k % 2) * 2, r * 0.7, r * 0.35, k * 0.9, 0, 7); ctx.fill(); }
       ctx.strokeStyle = '#2f6a1e'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x - r * 0.8, y); ctx.lineTo(x + r * 0.8, y + 1); ctx.stroke();
       return;
@@ -527,7 +536,8 @@
   function drawEnemy(e) {
     if (e.wait > 0) return;
     const x = e.x * C, y = e.y * C;
-    if (e.k === 0) {
+    if (e.k === 0 && desert()) { drawScorpion(e, x, y); hpBar(x, y - 11, e.hp / e.mhp, 16); }
+    else if (e.k === 0) {
       const t = performance.now() / 90;
       ctx.strokeStyle = '#1b1414'; ctx.lineWidth = 1.2; ctx.beginPath();
       for (let L = 0; L < 4; L++) for (const sd of [-1, 1]) {
@@ -551,6 +561,28 @@
       if (e.carry) { ctx.fillStyle = '#e8c46a'; ctx.fillRect(x + Math.cos(e.a) * 3.8 - 1.2, y + Math.sin(e.a) * 3.8 - 1.2, 2.4, 2.4); }
     }
   }
+  function drawScorpion(e, x, y) {
+    const t = performance.now() / 110, ca = Math.cos(e.a), sa = Math.sin(e.a);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(e.a);
+    // legs
+    ctx.strokeStyle = '#4a2a14'; ctx.lineWidth = 0.9; ctx.beginPath();
+    for (let L = 0; L < 4; L++) for (const sd of [-1, 1]) { const w = Math.sin(t + L * 1.3 + sd) * 0.8, bx = 1.5 - L * 2; ctx.moveTo(bx, 0); ctx.lineTo(bx - 1 + w, sd * 4.5); ctx.lineTo(bx - 2.5 + w, sd * 6.5); }
+    ctx.stroke();
+    // pincers
+    ctx.strokeStyle = '#5e3618'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (const sd of [-1, 1]) { ctx.moveTo(3, sd * 1.5); ctx.lineTo(6.5, sd * 4); ctx.lineTo(9, sd * 3.2); }
+    ctx.stroke();
+    ctx.fillStyle = '#7a4a22'; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(9.6, sd * 3, 1.8, 1.1, sd * 0.4, 0, 7); ctx.fill(); }
+    // body
+    ctx.fillStyle = '#8a5528'; ctx.beginPath(); ctx.ellipse(0, 0, 5, 3, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#a8682e'; ctx.beginPath(); ctx.ellipse(3.6, 0, 2.2, 2, 0, 0, 7); ctx.fill();
+    // tail curling over the back
+    ctx.strokeStyle = '#7a4a22'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.beginPath();
+    const curl = Math.sin(t * 0.5) * 0.6;
+    ctx.moveTo(-4.5, 0); ctx.quadraticCurveTo(-11, 1 + curl, -8.5, -4); ctx.quadraticCurveTo(-6.5, -6.5, -3.5, -4.5 + curl); ctx.stroke();
+    ctx.fillStyle = '#2a1408'; ctx.beginPath(); ctx.arc(-3.3, -4.4 + curl, 1.1, 0, 7); ctx.fill();
+    ctx.lineCap = 'butt'; ctx.restore();
+  }
   function hpBar(x, y, f, w) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - w / 2, y, w, 2.5); ctx.fillStyle = '#e2553f'; ctx.fillRect(x - w / 2, y, w * Math.max(0, f), 2.5); }
   function drawLocks() {
     for (let k = 1; k < A.AREAS.length; k++) {
@@ -567,7 +599,7 @@
       ctx.stroke();
       ctx.fillStyle = '#f3e6df'; ctx.textAlign = 'center'; ctx.font = '600 9px system-ui';
       const cx = x0 + w / 2, cy = (rival ? 15 : 17) * C;
-      ctx.fillText(a.name, cx, cy);
+      ctx.fillText(A.areaName(s, k), cx, cy);
       ctx.font = '7px system-ui'; ctx.fillStyle = 'rgba(243,230,223,.75)';
       ctx.fillText(rival ? 'Enemy colony · conquer it' : `${fmt(a.cost)} food · ${a.ants} ants`, cx, cy + 10);
     }
@@ -604,11 +636,12 @@
     const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = dx + dy;
     for (let k = 0; k < 200; k++) { fn(x0, y0); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
   }
+  let stroke = [], pendErase = null; // plans marked by the current one-finger stroke, undone if it turns into a pinch
   function paintAt(sx, sy) {
     const [x, y] = cellAt(sx, sy);
     const from = paintLast || [x, y];
     let any = false, n = 0;
-    line(from[0], from[1], x, y, (cx, cy) => { any = (tool === 'dig' ? A.markDig(s, cx, cy, true) : A.fillCell(s, cx, cy)) || any; });
+    line(from[0], from[1], x, y, (cx, cy) => { if (tool === 'dig') { if (A.markDig(s, cx, cy, true)) { any = true; stroke.push([cx, cy]); } } else any = A.fillCell(s, cx, cy) || any; });
     paintLast = [x, y];
     if (any) snd('click');
   }
@@ -621,11 +654,15 @@
     if (ptrs.size === 2) {
       const [p, q] = [...ptrs.values()];
       pinch = { d: Math.hypot(p.x - q.x, p.y - q.y), mx: (p.x + q.x) / 2, my: (p.y + q.y) / 2, z: cam.z, cx: cam.x, cy: cam.y };
-      paintLast = null; return;
+      for (const [x, y] of stroke) A.markDig(s, x, y, false);
+      stroke = []; paintLast = null; pendErase = null; return;
     }
     downAt = { x: e.clientX, y: e.clientY }; moved = 0;
     const panBtn = e.button === 1 || e.button === 2;
-    if (!panBtn && (tool === 'dig' || tool === 'erase')) { paintLast = null; paintAt(e.clientX, e.clientY); }
+    stroke = []; pendErase = null;
+    // erasing cannot be undone, so on touch wait for a move before erasing (a second finger may follow)
+    if (!panBtn && tool === 'erase' && e.pointerType === 'touch') { paintLast = null; pendErase = [e.clientX, e.clientY]; }
+    else if (!panBtn && (tool === 'dig' || tool === 'erase')) { paintLast = null; paintAt(e.clientX, e.clientY); }
     if (tool === 'chamber') ghost = cellAt(e.clientX, e.clientY);
   });
   cv.addEventListener('pointermove', e => {
@@ -645,7 +682,7 @@
     }
     moved += Math.abs(dx) + Math.abs(dy);
     const panBtn = p.b === 1 || p.b === 2;
-    if (!panBtn && (tool === 'dig' || tool === 'erase')) { paintAt(e.clientX, e.clientY); return; }
+    if (!panBtn && (tool === 'dig' || tool === 'erase')) { if (pendErase) { if (moved < 8) return; paintAt(pendErase[0], pendErase[1]); pendErase = null; } paintAt(e.clientX, e.clientY); return; }
     if (tool === 'chamber' && !panBtn && moved < 10) { ghost = cellAt(e.clientX, e.clientY); return; }
     cam.x -= dx / cam.z; cam.y -= dy / cam.z; clampCam();
   });
@@ -653,6 +690,7 @@
     const p = ptrs.get(e.pointerId); if (!p) return;
     ptrs.delete(e.pointerId);
     if (pinch) { if (ptrs.size < 2) pinch = null; downAt = null; return; }
+    if (pendErase) { paintAt(pendErase[0], pendErase[1]); pendErase = null; }
     if (downAt && moved < 10 && p.b === 0) tap(e.clientX, e.clientY);
     downAt = null; paintLast = null;
     if (e.pointerType !== 'mouse' && tool === 'chamber') ghost = null;
@@ -717,7 +755,11 @@
   function hint(t) { $('hint').textContent = t || ''; hintT = performance.now() + 5000; }
   // toasts queue up and show at most two at a time, so the first minute stays calm
   const tq = []; let tNext = 0;
+  const DESERT_TXT = [[/Clover Patch/g, 'Cactus Patch'], [/Old Log/g, 'Dry Wash'], [/Picnic Blanket/g, 'Old Camp'], [/Picnic/g, 'Old Camp'], [/Spiders/g, 'Scorpions'], [/spiders/g, 'scorpions'], [/Spider/g, 'Scorpion'], [/spider/g, 'scorpion'], [/the meadow/g, 'the desert'], [/Rain pours/g, 'Rare flash floods pour']];
+  function bt(txt) { if (!s || s.biome !== 'desert' || !txt) return txt; for (const [a, b] of DESERT_TXT) txt = txt.replace(a, b); return txt; }
+  const desert = () => s && s.biome === 'desert';
   function toast(msg, cls) {
+    msg = bt(msg);
     const box = $('toasts');
     if (tq.some(q => q[0] === msg) || [...box.children].some(c => c.textContent === msg)) return;
     tq.push([msg, cls]);
@@ -810,9 +852,9 @@
       let h = `<p class="help">Spend stored food. Bigger stores let you save for bigger things.</p><h3>Territory</h3>`;
       for (let k = 1; k < 4; k++) {
         const a = A.AREAS[k];
-        if (s.unlocked[k]) { h += `<div class="row"><div class="grow"><div class="t">${a.name}</div><div class="d">Open</div></div></div>`; continue; }
+        if (s.unlocked[k]) { h += `<div class="row"><div class="grow"><div class="t">${A.areaName(s, k)}</div><div class="d">Open</div></div></div>`; continue; }
         const ok = s.food >= a.cost && s.n >= a.ants;
-        h += `<div class="row"><div class="grow"><div class="t">${a.name}</div><div class="d">${areaDesc(k)} Needs ${a.ants} ants${a.cost > s.storeCap ? ` and a store of ${fmt(a.cost)}` : ''}.</div></div><button class="btn" data-area="${k}" ${ok ? '' : 'disabled'}>${fmt(a.cost)}</button></div>`;
+        h += `<div class="row"><div class="grow"><div class="t">${A.areaName(s, k)}</div><div class="d">${areaDesc(k)} Needs ${a.ants} ants${a.cost > s.storeCap ? ` and a store of ${fmt(a.cost)}` : ''}.</div></div><button class="btn" data-area="${k}" ${ok ? '' : 'disabled'}>${fmt(a.cost)}</button></div>`;
       }
       h += `<h3>Colony upgrades</h3>`;
       for (const u of A.UPGRADES) {
@@ -827,10 +869,10 @@
       if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
       $('sheetTitle').textContent = 'Goals';
       const g = A.GOALS[s.goal], [a, b] = g.prog(s);
-      let h = `<div class="row"><div class="grow"><div class="t">Goal ${Math.min(s.goal + 1, A.GOALS.length - 1)} of ${A.GOALS.length - 1}</div><div class="d">${g.text}</div></div><b>${fmt(Math.min(a, b))}/${fmt(b)}</b></div>`;
+      let h = `<div class="row"><div class="grow"><div class="t">Goal ${Math.min(s.goal + 1, A.GOALS.length - 1)} of ${A.GOALS.length - 1}</div><div class="d">${bt(g.text)}</div></div><b>${fmt(Math.min(a, b))}/${fmt(b)}</b></div>`;
       const got = A.ACH.filter(x => s.ach[x.id]).length;
       h += `<h3>Achievements ${got}/${A.ACH.length}</h3><div class="ach">`;
-      for (const x of A.ACH) h += `<div class="${s.ach[x.id] != null ? 'got' : ''}"><b>${x.name}</b><small>${x.desc}</small></div>`;
+      for (const x of A.ACH) h += `<div class="${s.ach[x.id] != null ? 'got' : ''}"><b>${x.name}</b><small>${bt(x.desc)}</small></div>`;
       h += `</div><h3>Record</h3><div class="stats">${[['Most ants', fmt(s.stats.peak)], ['Food hauled', fmt(s.stats.delivered)], ['Winters', s.stats.winters], ['Spiders', s.stats.spiders], ['Raids beaten', s.stats.raidsBeaten], ['Play time', fmtTime(s.time)]].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('')}</div>`;
       body.innerHTML = h;
     } else if (panel === 'menu') {
@@ -840,16 +882,18 @@
         <h3>How to play</h3>
         <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
         <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
-        <p class="help">Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the meadow: store food in autumn. Spiders hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
+        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : ''}Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
         <h3>Save</h3>
-        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Reset</button></div>
+        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Meadow</button><button class="btn ghost" id="bResetD">Desert</button></div>
         <p class="help small">All rights reserved; source is public to read.</p>`;
-      $('bReset').onclick = () => { if (confirm('Erase this colony and start over?')) { localStorage.removeItem(KEY + 'save'); s = A.create(); drawTerrain(); fitStart(); save(); closeSheet(); } };
+      $('bReset').onclick = () => newColony('meadow');
+      $('bResetD').onclick = () => newColony('desert');
     }
   }
-  function areaDesc(k) { return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
+  function newColony(b) { if (!confirm('Erase this colony and start a new ' + b + ' colony?')) return; localStorage.removeItem(KEY + 'save'); s = A.create(0, b); drawTerrain(); fitStart(); save(); closeSheet(); }
+  function areaDesc(k) { if (desert()) return ['', 'Cactus fruit, sweet and plentiful.', 'Seeds and dead insects washed down by storms.', 'Crumbs left by campers, but scorpions prowl.'][k] || ''; return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
   function updMix() {
     const tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
     document.querySelectorAll('.mix input[data-r]').forEach(inp => { const l = inp.parentNode; const r = +l.querySelector('input').dataset.r; l.querySelector('.pct').textContent = Math.round(s.mix[r] / tot * 100) + '%'; });
@@ -866,7 +910,7 @@
     $('vSeason').textContent = (s.rain ? '☂ ' : '') + A.SEASONS[s.season]; $('vYear').textContent = 'Y' + s.year;
     $('vSeasonBar').style.width = ((s.time % A.SEASON_LEN) / A.SEASON_LEN * 100) + '%';
     const g = A.GOALS[s.goal], [a, b] = g.prog(s);
-    if (lastGoal !== s.goal) { $('goalText').textContent = g.text; lastGoal = s.goal; }
+    if (lastGoal !== s.goal) { $('goalText').textContent = bt(g.text); lastGoal = s.goal; }
     $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
     if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
     pumpToasts();
@@ -956,7 +1000,9 @@
   if (!s) s = A.create();
   drawTerrain(); fitStart();
   $('startNote').textContent = fresh ? 'Tip: watch the gold trails form between food and the nest.' : `Year ${s.year} colony · ${fmt(s.n)} ants`;
-  $('bPlay').textContent = fresh ? 'Play' : 'Continue';
+  $('bPlay').textContent = fresh ? 'Play the meadow' : 'Continue';
+  $('bDesert').classList.toggle('hidden', !fresh);
+  $('bDesert').onclick = () => { s = A.create(0, 'desert'); drawTerrain(); fitStart(); $('bPlay').onclick(); };
   $('bPlay').onclick = () => {
     audioInit(); $('start').classList.add('hidden'); running = true; last = performance.now();
     if (!fresh && s._savedAt) applyOffline((Date.now() - s._savedAt) / 1000);
