@@ -79,8 +79,8 @@
     { text: 'Grow to 100 ants.', check: s => s.n >= 100, prog: s => [s.n, 100] },
     { text: 'Open the Old Log.', check: s => s.unlocked[2], prog: s => [s.unlocked[2] ? 1 : 0, 1] },
     { text: 'Raise 25 soldiers (Colony, egg mix).', check: s => s.roleCount[R_S] >= 25, prog: s => [s.roleCount[R_S], 25] },
-    { text: 'Open the Picnic Blanket.', check: s => s.unlocked[3], prog: s => [s.unlocked[3] ? 1 : 0, 1] },
     { text: 'Destroy the Rival Hill (Colony, Attack).', check: s => !s.rival.alive, prog: s => [s.rival.alive ? 0 : 1, 1] },
+    { text: 'Open the Picnic Blanket.', check: s => s.unlocked[3], prog: s => [s.unlocked[3] ? 1 : 0, 1] },
     { text: 'Reach 500 ants.', check: s => s.n >= 500, prog: s => [s.n, 500] },
     { text: 'Reach 1,000 ants.', check: s => s.n >= 1000, prog: s => [s.n, 1000] },
     { text: 'Your colony thrives. Keep it growing!', check: () => false, prog: s => [s.n, s.n] },
@@ -95,7 +95,7 @@
     seed = seed >>> 0 || ((Math.random() * 1e9) >>> 0);
     const s = {
       seed, rand: mulberry(seed ^ 0x9e3779b9),
-      cell: new Uint8Array(N), zone: new Uint8Array(N), mark: new Uint8Array(N), dig: new Float32Array(N),
+      cell: new Uint8Array(N), zone: new Uint8Array(N), mark: new Uint8Array(N), markOK: new Uint8Array(N), unconnected: 0, dig: new Float32Array(N),
       pf: new Float32Array(NS), ph: new Float32Array(NS), water: new Uint8Array(N),
       dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N),
       // ants
@@ -161,13 +161,13 @@
     // bottom row is bedrock
     for (let x = 0; x < W; x++) cell[(H - 1) * W + x] = ROCK;
     // surface pebbles
-    for (let k = 0; k < 40; k++) {
-      const cx = Math.floor(r() * W), cy = 2 + Math.floor(r() * (SURF - 6)), rad = 0.6 + r() * 1.3;
-      if (Math.abs(cx - ENTRANCE_X) < 6 && cy > SURF - 10) continue;
+    for (let k = 0; k < 30; k++) {
+      const cx = r() * W, cy = 2 + r() * (SURF - 6), rx = 1.5 + r() * 1.3, ry = rx * (0.75 + r() * 0.4);
+      if (Math.abs(cx - ENTRANCE_X) < 10 && cy > SURF - 15) continue;
       if (Math.abs(cx - MOUND.x) < 4 && Math.abs(cy - MOUND.y) < 4) continue;
-      for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++) {
+      for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
         if (x < 0 || x >= W || y < 0 || y >= SURF - 1) continue;
-        if ((x - cx) ** 2 + (y - cy) ** 2 <= rad * rad) cell[y * W + x] = STONE;
+        if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1) cell[y * W + x] = STONE;
       }
     }
     // starter nest: entrance shaft and queen chamber
@@ -209,8 +209,8 @@
     for (let x = 0; x < W; x++) if (cell[SURF * W + x] === TUN && cell[(SURF - 1) * W + x] === GRASS && areaOpen(s, x)) s.entrances.push(x);
     s.tunnels = tun; s.chamberCells = ch; s.zoneDug = zd; s.markedCount = marked;
     const gal = 1 + 0.2 * s.up.galleries;
-    s.housing = Math.floor(8 + 1.0 * ch * gal + 0.2 * (tun - ch));
-    s.storeCap = 60 + 20 * zd[Z_STORE];
+    s.housing = Math.floor(12 + 1.0 * ch * gal + 0.2 * (tun - ch));
+    s.storeCap = 150 + 20 * zd[Z_STORE];
     s.broodCap = 3 + Math.floor(0.6 * zd[Z_NURS]);
     s.mulchCap = 15 * zd[Z_GARDEN];
     bfs(s, s.dEnt, i => i < (SURF + 1) * W && s.entrances.indexOf(i % W) >= 0);
@@ -224,6 +224,22 @@
       if ((x > 0 && s.mark[i - 1] && diggable(s, i - 1)) || (x < W - 1 && s.mark[i + 1] && diggable(s, i + 1)) || s.mark[i + W] && diggable(s, i + W) || (i - W >= SURF * W && s.mark[i - W] && diggable(s, i - W))) { s.frontier = true; return true; }
       return false;
     });
+    // which plans touch the nest (directly or through other plans)
+    s.markOK.fill(0); let qh = 0, qt = 0, unc = 0;
+    for (let i = (SURF + 1) * W; i < N; i++) {
+      if (!s.mark[i] || !diggable(s, i)) continue;
+      const x = i % W;
+      if ((x > 0 && cell[i - 1] === TUN) || (x < W - 1 && cell[i + 1] === TUN) || cell[i - W] === TUN || (i + W < N && cell[i + W] === TUN)) { s.markOK[i] = 1; Q[qt++] = i; }
+    }
+    while (qh < qt) {
+      const i = Q[qh++], x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j < (SURF + 1) * W || j >= N || s.markOK[j] || !s.mark[j] || !diggable(s, j)) continue;
+        s.markOK[j] = 1; Q[qt++] = j;
+      }
+    }
+    for (let i = SURF * W; i < N; i++) if (s.mark[i] && !s.markOK[i] && diggable(s, i)) unc++;
+    s.unconnected = unc;
     // flood order: deepest cells first, reachable from an entrance
     const ord = [];
     for (let i = SURF * W; i < N; i++) if (cell[i] === TUN && s.dEnt[i] >= 0) ord.push(i);
@@ -895,7 +911,9 @@
   }
 
   function perSecond(s) {
-    s.incomeEMA = s.incomeEMA * 0.97 + s.incomeAcc * 0.03; s.incomeAcc = 0;
+    s.incomeEMA = s.incomeEMA * 0.97 + s.incomeAcc * 0.03;
+    if (s.season !== 3 && !s.rain) s.goodEMA = (s.goodEMA || 0) * 0.99 + s.incomeAcc * 0.01;
+    s.incomeAcc = 0;
     s.stats.peak = Math.max(s.stats.peak, s.n);
     const st = s.stats, rc = s.roleCount;
     if (st.delivered >= 1) unlock(s, 'crumb');
@@ -917,7 +935,9 @@
     if (s.food >= 5000) unlock(s, 'store5k');
     if (rc[R_S] >= 50) unlock(s, 'army');
     if (rc[R_SC] >= 30) unlock(s, 'scouts');
-    while (s.goal < GOALS.length - 1 && GOALS[s.goal].check(s)) { s.goal++; s.events.push({ type: 'goal', msg: 'Goal complete!' }); }
+    const g0 = s.goal;
+    while (s.goal < GOALS.length - 1 && GOALS[s.goal].check(s)) s.goal++;
+    if (s.goal !== g0) s.events.push({ type: 'goal', msg: 'Goal done! Next: ' + GOALS[s.goal].text.split('.')[0] + '.' });
   }
   function unlock(s, id) {
     if (s.ach[id]) return;
@@ -997,7 +1017,7 @@
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
       nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, raidCount: s.raidCount,
-      stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, waterVol: s.waterVol, lastSeason: s.lastSeason,
+      stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
   function deserialize(d) {
@@ -1011,7 +1031,7 @@
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
     if (d.rival) { Object.assign(s.rival, d.rival); s.rival.mhp = Math.max(s.rival.mhp, 5000); }
-    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'goal', 'incomeEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
+    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
     s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
@@ -1027,28 +1047,47 @@
   function offline(s, secs) {
     const cap = 8 * 3600; const t = Math.min(cap, Math.max(0, secs));
     if (t < 30) return null;
-    const startFood = s.food, startN = s.n;
-    const income = s.incomeEMA * 0.5;
+    const startFood = s.food, startN = s.n, startDug = s.stats.dug;
+    if (s.dirty) recompute(s);
+    // workers finish planned digging (half speed, a few diggers)
+    const workers = s.roleCount ? s.roleCount[R_W] : s.n;
+    let digs = Math.floor(t * 0.5 * Math.min(8, 2 + workers * 0.3) / 2.5);
+    while (digs > 0 && s.frontier) {
+      let done = 0;
+      for (let i = (SURF + 1) * W; i < N && digs > 0; i++) {
+        if (!s.markOK[i] || !s.mark[i] || !diggable(s, i)) continue;
+        const x = i % W;
+        if (!((x > 0 && s.cell[i - 1] === TUN) || (x < W - 1 && s.cell[i + 1] === TUN) || s.cell[i - W] === TUN || (i + W < N && s.cell[i + W] === TUN))) continue;
+        s.cell[i] = TUN; s.mark[i] = 0; s.dig[i] = 0; s.changed.push(i); s.stats.dug++; digs--; done++;
+      }
+      recompute(s);
+      if (!done) break;
+    }
     const rc = s.roleCount = [0, 0, 0]; for (let i = 0; i < s.n; i++) rc[s.role[i]]++;
-    const upkeep = (rc[0] * 0.007 + rc[2] * 0.009 + rc[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat);
-    let food = s.food + (income - upkeep) * t;
-    // gardens finish their mulch
+    // a young colony's income estimate is noisy; use at least what its foragers usually manage
+    const income = Math.max(s.incomeEMA, s.goodEMA || 0, workers * 0.03) * 0.5;
+    const upk = () => 0.5 * (s.roleCount[0] * 0.007 + s.roleCount[2] * 0.009 + s.roleCount[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat);
+    let food = s.food;
     if (s.zoneDug[Z_GARDEN] && s.mulch > 0) { const used = Math.min(s.mulch, s.zoneDug[Z_GARDEN] * 0.03 * (1 + 0.5 * s.up.lore) * t); s.mulch -= used; food += used * 1.8; }
-    food = Math.max(0, Math.min(s.storeCap, food));
-    // births: limited by queen speed (half rate), housing and food
-    let births = Math.floor(t / (4.5 / (1 + 0.25 * s.up.vigor)) * 0.5);
-    births = Math.min(births, s.housing - s.n - s.brood.length);
-    const tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
-    let made = 0;
-    for (let k = 0; k < births; k++) {
-      const r = pickRole(s, tot);
-      if (food < EGG_COST[r] + 20) break;
-      food -= EGG_COST[r]; spawnAnt(s, r, randTunnel(s, 0)); s.roleCount[r]++; made++;
+    // step through the time in slices so new ants also earn and eat
+    const slices = 60, dt = t / slices, tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
+    let made = 0, layAcc = 0;
+    for (let k = 0; k < slices; k++) {
+      const inc = income * (1 + made / Math.max(1, startN) * 0.5);
+      food += (inc - upk()) * dt;
+      layAcc += dt / (4.5 / (1 + 0.25 * s.up.vigor)) * 0.5;
+      while (layAcc >= 1 && s.n + s.brood.length < s.housing) {
+        const r = pickRole(s, tot);
+        if (food < EGG_COST[r] + 10) break;
+        food -= EGG_COST[r]; spawnAnt(s, r, randTunnel(s, 0)); s.roleCount[r]++; made++; layAcc--;
+      }
+      layAcc = Math.min(layAcc, 5);
+      food = Math.max(0, Math.min(s.storeCap, food));
     }
     s.food = food; s.stats.born += made;
     s.waterVol = 0;
     unlock(s, 'away');
-    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1 };
+    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, dug: s.stats.dug - startDug, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1 };
   }
   function pickRole(s, tot) {
     const all = s.roleCount[0] + s.roleCount[1] + s.roleCount[2] + 1;

@@ -103,7 +103,7 @@
     const same = (dx, dy) => { const nx = x + dx, ny = y + dy; return nx >= 0 && ny >= 0 && nx < W && ny < H && s.cell[ny * W + nx] === T; };
     const v = hash(i, 11) * 14 - 7;
     tx.fillStyle = `rgb(${r + v | 0},${g + v | 0},${b + v | 0})`;
-    const u = same(0, -1), d = same(0, 1), l = same(-1, 0), rr = same(1, 0), R = 4;
+    const u = same(0, -1), d = same(0, 1), l = same(-1, 0), rr = same(1, 0), R = T === STONE ? 5 : 4;
     tx.beginPath();
     if (tx.roundRect) tx.roundRect(px, py, C, C, [(!u && !l) ? R : 0, (!u && !rr) ? R : 0, (!d && !rr) ? R : 0, (!d && !l) ? R : 0]); else tx.rect(px, py, C, C);
     tx.fill();
@@ -215,6 +215,14 @@
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * W + x, px = x * C, py = y * C;
       if (s.mark[i] && s.cell[i] !== TUN) {
+        if (!s.markOK[i]) {
+          // not connected to the nest yet: red, hatched and pulsing
+          ctx.fillStyle = `rgba(255,70,50,${0.22 + 0.12 * Math.sin(t * 4)})`;
+          ctx.fillRect(px + 1, py + 1, C - 2, C - 2);
+          ctx.strokeStyle = 'rgba(255,120,90,.7)'; ctx.lineWidth = 0.7;
+          ctx.beginPath(); ctx.moveTo(px + 1, py + C - 1); ctx.lineTo(px + C - 1, py + 1); ctx.stroke();
+          continue;
+        }
         ctx.fillStyle = ZONE_MARK[s.zone[i]];
         ctx.fillRect(px + 1, py + 1, C - 2, C - 2);
         const p = s.dig[i] / (s.cell[i] === CLAY ? 3.2 : 1.4);
@@ -499,7 +507,11 @@
     const [x, y] = cellAt(sx, sy);
     if (tool === 'chamber') {
       const n = A.placeChamber(s, x, y, chamberZ);
-      if (n) { snd('click'); hint('Workers will dig it. Connect it to a tunnel if it is not touching one.'); }
+      if (n) {
+        snd('click'); A.recompute(s);
+        if (s.unconnected > 0) toast('Red plans are not connected. Use Tunnel to draw a path from the nest.', 'warn');
+        else hint('Workers will dig it soon.');
+      }
       else toast('Pick soil you can dig (not rock, not locked land).', 'warn');
       return;
     }
@@ -524,20 +536,38 @@
     document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
     cv.classList.toggle('paint', t !== 'look');
     if (t === 'chamber') openPop(); else closePop();
+    chamberLabel();
     hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Two fingers to move.', chamber: 'Tap soil next to a tunnel to plan a chamber.', erase: 'Drag over plans to cancel them, or over a chamber to clear its type.' }[t]);
   }
   function openPop() { $('chamberPick').classList.remove('hidden'); document.querySelectorAll('#chamberPick button').forEach(b => b.classList.toggle('on', +b.dataset.z === chamberZ)); }
   function closePop() { $('chamberPick').classList.add('hidden'); }
-  document.querySelectorAll('#tools [data-tool]').forEach(b => b.addEventListener('click', () => { audioInit(); setTool(b.dataset.tool); snd('click'); }));
+  document.querySelectorAll('#tools [data-tool]').forEach(b => b.addEventListener('click', () => {
+    audioInit();
+    if (b.dataset.tool === 'chamber' && tool === 'chamber') { if ($('chamberPick').classList.contains('hidden')) openPop(); else closePop(); snd('click'); return; }
+    setTool(b.dataset.tool); snd('click');
+  }));
   document.querySelectorAll('#tools [data-panel]').forEach(b => b.addEventListener('click', () => { audioInit(); openPanel(b.dataset.panel); snd('click'); }));
-  document.querySelectorAll('#chamberPick button').forEach(b => b.addEventListener('click', () => { chamberZ = +b.dataset.z; openPop(); snd('click'); hint('Now tap soil next to a tunnel.'); }));
+  const ZNAME = { 2: 'Nursery', 3: 'Store', 4: 'Garden' };
+  function chamberLabel() { const b = document.querySelector('#tools [data-tool=chamber] span'); b.textContent = tool === 'chamber' ? ZNAME[chamberZ] : 'Chamber'; }
+  document.querySelectorAll('#chamberPick button').forEach(b => b.addEventListener('click', () => { chamberZ = +b.dataset.z; closePop(); chamberLabel(); snd('click'); hint('Tap soil touching a tunnel. Tap Chamber again to change type.'); }));
   let hintT = 0;
   function hint(t) { $('hint').textContent = t || ''; hintT = performance.now() + 5000; }
+  // toasts queue up and show at most two at a time, so the first minute stays calm
+  const tq = []; let tNext = 0;
   function toast(msg, cls) {
+    const box = $('toasts');
+    if (tq.some(q => q[0] === msg) || [...box.children].some(c => c.textContent === msg)) return;
+    tq.push([msg, cls]);
+    if (tq.length > 5) { const k = tq.findIndex(q => q[1] !== 'warn'); tq.splice(k >= 0 ? k : 0, 1); }
+    pumpToasts();
+  }
+  function pumpToasts() {
+    const box = $('toasts'), now = performance.now();
+    if (!tq.length || box.children.length >= 2 || now < tNext) return;
+    const [msg, cls] = tq.shift();
     const el = document.createElement('div'); el.className = 'toast ' + (cls || ''); el.textContent = msg;
-    const box = $('toasts'); box.appendChild(el);
-    while (box.children.length > 3) box.firstChild.remove();
-    setTimeout(() => el.remove(), 3800);
+    box.appendChild(el); tNext = now + 1100;
+    setTimeout(() => { el.remove(); pumpToasts(); }, cls === 'warn' ? 4200 : 3200);
   }
 
   let panel = null;
@@ -657,6 +687,7 @@
     if (lastGoal !== s.goal) { $('goalText').textContent = g.text; lastGoal = s.goal; }
     $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
     if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
+    pumpToasts();
   }
   function drainEvents() {
     for (const e of s.events) {
@@ -667,7 +698,7 @@
         case 'rain': toast(e.msg, 'warn'); snd('rain'); break;
         case 'starve': case 'flood': case 'raidFail': toast(e.msg, 'warn'); break;
         case 'ach': toast('🏆 ' + e.msg, 'good'); snd('good'); $('goalDot').classList.remove('hidden'); break;
-        case 'goal': toast('✓ ' + e.msg, 'good'); snd('good'); break;
+        case 'goal': toast('✓ ' + e.msg, 'good'); snd('good'); lastGoal = -1; break;
         case 'conquer': case 'area': case 'kill': case 'raidEnd': toast(e.msg, 'good'); snd('good'); break;
         default: if (e.msg) toast(e.msg);
       }
@@ -697,7 +728,7 @@
     const sheet = $('sheetBody');
     panel = 'away'; $('sheet').classList.remove('hidden'); $('sheetTitle').textContent = 'While you were away';
     sheet.innerHTML = `<p class="help">Your colony kept working for ${fmtTime(r.secs)}${r.capped ? ' (the most it can do alone is 8 hours)' : ''}, at half speed.</p>
-      <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>+${fmt(r.ants)}</b></div></div>
+      <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>+${fmt(r.ants)}</b></div><div class="stat"><small>Cells dug</small><b>+${fmt(r.dug)}</b></div></div>
       ${r.storeFull ? '<p class="help">Your stores filled up. Dig more Food Stores to keep more while you are away.</p>' : ''}
       ${r.housingFull ? '<p class="help">The nest is full. Dig chambers so the queen has room for more ants.</p>' : ''}
       <p style="text-align:center;margin-top:14px"><button class="btn" id="bAway">Back to the nest</button></p>`;

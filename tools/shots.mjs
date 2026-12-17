@@ -1,0 +1,20 @@
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = 'C:/Users/Owner/AppData/Local/Temp/claude/s/731640011789/scratchpad';
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(process.env.URL || 'http://127.0.0.1:5877/'); await page.evaluate(() => localStorage.clear()); await page.reload();
+await page.tap('#bPlay');
+const toasts = [];
+for (let k = 0; k < 12; k++) { await page.waitForTimeout(5000); toasts.push(await page.evaluate(() => document.getElementById('toasts').children.length)); }
+await page.screenshot({ path: `${SP}/v2-start60s.png` });
+const toScreen = (cx, cy) => page.evaluate(([cx, cy]) => { const c = __ant.cam; return [((cx + 0.5) * 10 - c.x) * c.z + innerWidth / 2, ((cy + 0.5) * 10 - c.y) * c.z + innerHeight / 2]; }, [cx, cy]);
+await page.tap('[data-tool=chamber]'); await page.tap('#chamberPick [data-z="2"]');
+const [x, y] = await toScreen(58, 50); await page.touchscreen.tap(x, y); const lbl = await page.textContent("[data-tool=chamber] span"); console.log("label", lbl);
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${SP}/v2-unconnected.png` });
+const st = await page.evaluate(() => ({ unc: __ant.s.unconnected, goal: __ant.s.goal, n: __ant.s.n, text: document.getElementById('toasts').textContent }));
+console.log(JSON.stringify({ toasts, st, errs }));
+await browser.close();

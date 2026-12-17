@@ -68,7 +68,7 @@ function decide() {
   // save up for the next area once the colony is big enough
   const tgt = [1, 2, 3].find(k => !s.unlocked[k]);
   s.reserve = tgt && s.incomeEMA > s.upkeep * 1.3 && s.n >= A.AREAS[tgt].ants * 0.9 && A.AREAS[tgt].cost <= s.storeCap ? Math.min(0.95, A.AREAS[tgt].cost / s.storeCap + 0.05) : 0;
-  if (s.rival.alive && !s.attack && s.roleCount[1] >= 45 && s.unlocked[3]) { A.startAttack(s); log.push(`${tm()} attack with ${s.roleCount[1]} soldiers`); }
+  if (s.rival.alive && !s.attack && s.roleCount[1] >= 40 && s.unlocked[2]) { A.startAttack(s); log.push(`${tm()} attack with ${s.roleCount[1]} soldiers`); }
 }
 function tm() { const t = s.time; return `${(t / 60).toFixed(1)}m`; }
 const total = HOURS * 3600 * 30;
