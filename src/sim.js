@@ -89,7 +89,7 @@
     { text: 'Reach 500 ants.', check: s => s.n >= 500, prog: s => [s.n, 500] },
     { text: 'Send a nuptial flight (Colony, spring or summer).', check: s => s.daughters >= 1, prog: s => [s.daughters, 1] },
     { text: 'Reach 1,000 ants.', check: s => s.n >= 1000, prog: s => [s.n, 1000] },
-    { text: 'Found five daughter colonies.', check: s => s.daughters >= 5, prog: s => [s.daughters, 5] },
+    { text: 'Found three daughter colonies.', check: s => s.daughters >= 3, prog: s => [s.daughters, 3] },
     { text: 'Your colony thrives. Keep it growing!', check: () => false, prog: s => [s.n, s.n] },
   ];
 
@@ -178,12 +178,38 @@
         if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1) cell[y * W + x] = STONE;
       }
     }
+    smoothBlobs(s);
     // starter nest: entrance shaft and queen chamber
     for (let y = SURF; y <= SURF + 6; y++) cell[y * W + ENTRANCE_X] = TUN;
     for (let y = SURF - 2; y < SURF; y++) for (let x = ENTRANCE_X - 2; x <= ENTRANCE_X + 2; x++) if (cell[y * W + x] === STONE) cell[y * W + x] = GRASS;
     shapeChamber(SURF + 8, ENTRANCE_X, (x, y) => { const i = y * W + x; cell[i] = TUN; s.zone[i] = Z_QUEEN; });
   }
 
+  // fill concave corners of stone/rock clusters so they read as round blobs, not plus signs
+  function smoothBlobs(s) {
+    const { cell } = s;
+    for (let pass = 0; pass < 2; pass++) {
+      const add = [];
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x, c = cell[i];
+        const T = y < SURF ? STONE : ROCK, free = y < SURF ? c === GRASS : (c === SOIL || c === CLAY) && !s.mark[i];
+        if (!free || (y >= SURF - 3 && y <= SURF)) continue;
+        const u = cell[i - W] === T, d = cell[i + W] === T, l = cell[i - 1] === T, r = cell[i + 1] === T;
+        if ((u && l) || (u && r) || (d && l) || (d && r)) {
+          if (y < SURF && s.piles && s.piles.some(p => (p.x | 0) === x && (p.y | 0) === y)) continue;
+          add.push([i, T]);
+        }
+      }
+      for (const [i, T] of add) cell[i] = T;
+    }
+    // trim one-cell spurs
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x, T = cell[i];
+      if (T !== STONE && T !== ROCK) continue;
+      const n = (cell[i - W] === T) + (cell[i + W] === T) + (cell[i - 1] === T) + (cell[i + 1] === T);
+      if (n <= 1) cell[i] = T === STONE ? GRASS : SOIL;
+    }
+  }
   function shapeChamber(cy, cx, fn) {
     for (let dy = -1; dy <= 1; dy++) {
       const half = dy === 0 ? 4 : 3;
@@ -1079,7 +1105,7 @@
     if (on && !(s.swarm || s.swarmWarned)) return false;
     s.sealed = !!on; return true;
   }
-  function flightCost(s) { return Math.round(1200 * Math.pow(1.6, s.daughters)); }
+  function flightCost(s) { return Math.round(1000 * Math.pow(1.35, s.daughters)); }
   function tribute(s) { let t = 0; for (let k = 0; k < s.daughters; k++) t += 25 * Math.pow(1.35, k); return t; }
   function canFly(s) { return !s.rival.alive && s.season <= 1 && s.n >= 200 && s.food >= flightCost(s); }
   function nuptialFlight(s) {
@@ -1112,6 +1138,7 @@
     s.n = 0; s.piles = []; s.enemies = [];
     s.time = d.time || 0;
     unrle(d.cell, s.cell); unrle(d.zone, s.zone); if (d.mark) unrle(d.mark, s.mark);
+    smoothBlobs(s);
     s.food = d.food || 0; s.mulch = d.mulch || 0;
     if (d.mix) s.mix = d.mix;
     if (d.reserve != null) s.reserve = d.reserve;
