@@ -779,7 +779,9 @@
   }
 
   let panel = null;
-  function openPanel(p) { panel = p; $('sheet').classList.remove('hidden'); renderPanel(true); if (p === 'goals') $('goalDot').classList.add('hidden'); }
+  // replace a row only when its markup changed, so buttons are not swapped out under a finger
+  function setH(el, h) { if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+  function openPanel(p) { $('sheetBody')._h = ''; panel = p; $('sheet').classList.remove('hidden'); renderPanel(true); if (p === 'goals') $('goalDot').classList.add('hidden'); }
   function closeSheet() { panel = null; $('sheet').classList.add('hidden'); }
   $('sheetClose').onclick = closeSheet;
   $('sheet').addEventListener('pointerdown', e => { if (e.target === $('sheet')) closeSheet(); });
@@ -842,9 +844,9 @@
         $('bFly').onclick = () => { if (A.nuptialFlight(s)) { closeSheet(); cam.x = A.ENTRANCE_X * C; cam.y = (SURF - 8) * C; clampCam(); } };
       }
       const war = $('cWar');
-      if (!s.rival.alive) war.innerHTML = `<div class="row"><div class="grow"><div class="t">Conquered</div><div class="d">The Rival Hill is yours.</div></div></div>`;
-      else if (s.attack) { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack under way</div><div class="d">${s.attackers || 0} soldiers in the wave · nest health ${Math.ceil(s.rival.hp)}/${s.rival.mhp}</div></div><button class="btn ghost" id="bRecall">Recall</button></div>`; $('bRecall').onclick = () => { A.recall(s); renderPanel(true); }; }
-      else { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack the Rival Hill</div><div class="d">Send every soldier. Needs 15 soldiers (you have ${rc[1]}). Nest health ${Math.ceil(s.rival.hp)}.</div></div><button class="btn" id="bAttack" ${rc[1] < 15 ? 'disabled' : ''}>Attack</button></div>`; $('bAttack').onclick = () => { if (A.startAttack(s)) { closeSheet(); cam.x = A.MOUND.x * C; cam.y = A.MOUND.y * C; clampCam(); } }; }
+      if (!s.rival.alive) setH(war, `<div class="row"><div class="grow"><div class="t">Conquered</div><div class="d">The Rival Hill is yours.</div></div></div>`);
+      else if (s.attack) { setH(war, `<div class="row"><div class="grow"><div class="t">Attack under way</div><div class="d">${s.attackers || 0} soldiers in the wave · nest health ${Math.ceil(s.rival.hp)}/${s.rival.mhp}</div></div><button class="btn ghost" id="bRecall">Recall</button></div>`); $('bRecall').onclick = () => { A.recall(s); renderPanel(true); }; }
+      else { setH(war, `<div class="row"><div class="grow"><div class="t">Attack the Rival Hill</div><div class="d">Send every soldier. Needs 15 soldiers (you have ${rc[1]}). Nest health ${Math.ceil(s.rival.hp)}.</div></div><button class="btn" id="bAttack" ${rc[1] < 15 ? 'disabled' : ''}>Attack</button></div>`); $('bAttack').onclick = () => { if (A.startAttack(s)) { closeSheet(); cam.x = A.MOUND.x * C; cam.y = A.MOUND.y * C; clampCam(); } }; }
     } else if (panel === 'shop') {
       const sig = 's' + Math.floor(s.food) + s.n + JSON.stringify(s.up) + s.unlocked.join();
       if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
@@ -861,7 +863,7 @@
         const lvl = s.up[u.id], max = lvl >= u.max, c = A.upCost(u, lvl);
         h += `<div class="row"><div class="grow"><div class="t">${u.name}<span class="lvl">${lvl}/${u.max}</span></div><div class="d">${u.desc}</div></div><button class="btn" data-up="${u.id}" ${max || s.food < c ? 'disabled' : ''}>${max ? 'Max' : fmt(c)}</button></div>`;
       }
-      const top = body.scrollTop; body.innerHTML = h; body.scrollTop = top;
+      if (body._h !== h) { const top = body.scrollTop; body._h = h; body.innerHTML = h; body.scrollTop = top; }
       body.querySelectorAll('[data-area]').forEach(b => b.onclick = () => { if (A.buyArea(s, +b.dataset.area)) { snd('good'); renderPanel(true); } });
       body.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { if (A.buyUpgrade(s, b.dataset.up)) { snd('good'); renderPanel(true); } });
     } else if (panel === 'goals') {
@@ -886,7 +888,7 @@
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
         <h3>Save</h3>
-        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Meadow</button><button class="btn ghost" id="bResetD">Desert</button></div>
+        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Meadow</button><button class="btn ghost" id="bResetD">Desert (harder)</button></div>
         <p class="help small">All rights reserved; source is public to read.</p>`;
       $('bReset').onclick = () => newColony('meadow');
       $('bResetD').onclick = () => newColony('desert');

@@ -87,7 +87,7 @@ h3 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spac
 .lvl { font-size: 11px; opacity: .6; margin-left: 4px; }
 p.help { margin: 4px 0 8px; opacity: .8; font-size: 13px; }
 
-#pauseOv { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; background: rgba(10, 4, 4, .55); font-size: 28px; font-weight: 800; letter-spacing: .08em; }
+#pauseOv { pointer-events: none; position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; background: rgba(10, 4, 4, .55); font-size: 28px; font-weight: 800; letter-spacing: .08em; }
 #start { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, rgba(60, 20, 14, .7), rgba(10, 4, 4, .92)); }
 .start-card { text-align: center; padding: 20px; }
 .start-card h1 { margin: 6px 0 4px; font-size: 40px; letter-spacing: .02em; }
@@ -106,3 +106,4 @@ p.help { margin: 4px 0 8px; opacity: .8; font-size: 13px; }
 #bDesert { display: block; margin: 10px auto 0; }
 .big.alt { background: linear-gradient(180deg, #c98a3a, #7a4a18); box-shadow: 0 8px 30px rgba(200, 130, 40, .3); }
 #bPlay { display: block; margin: 0 auto; }
+#pauseOv button { pointer-events: auto; }

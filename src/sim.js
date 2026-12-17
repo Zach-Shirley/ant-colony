@@ -94,7 +94,7 @@
     { text: 'Dig a Food Store: tap Chamber, pick Store, tap soil near a tunnel.', check: s => s.zoneDug[Z_STORE] >= 8, prog: s => [s.zoneDug[Z_STORE], 8] },
     { text: 'Dig a Nursery so the queen can raise more brood.', check: s => s.zoneDug[Z_NURS] >= 8, prog: s => [s.zoneDug[Z_NURS], 8] },
     { text: 'Grow to 25 ants.', check: s => s.n >= 25, prog: s => [s.n, 25] },
-    { text: 'Open the Clover Patch in the Shop. Tip: raise Save food in Colony.', check: s => s.unlocked[1], prog: s => [s.unlocked[1] ? 1 : 0, 1] },
+    { text: 'Open the Clover Patch in the Shop. It costs 150 food: let the store fill up before buying upgrades.', check: s => s.unlocked[1], prog: s => [s.unlocked[1] ? 1 : 0, 1] },
     { text: 'Dig a Fungus Garden. Leaves become food there.', check: s => s.zoneDug[Z_GARDEN] >= 8, prog: s => [s.zoneDug[Z_GARDEN], 8] },
     { text: 'Survive your first winter. Stock the stores!', check: s => s.stats.winters >= 1, prog: s => [s.stats.winters, 1] },
     { text: 'Grow to 100 ants.', check: s => s.n >= 100, prog: s => [s.n, 100] },
@@ -511,6 +511,8 @@
     const season = Math.floor(s.time / SEASON_LEN) % 4;
     s.season = season;
     if (season !== s.lastSeason) onSeason(s, season);
+    // warn 30 s before winter, with how long the stores will last
+    if (season === 2 && s.time % SEASON_LEN > SEASON_LEN - 30) { if (!s._ww) { s._ww = true; const need = Math.round((s.upkeep || 0) * 0.55 * SEASON_LEN); s.events.push({ type: 'raidWarn', msg: s.food >= need ? `Winter in 30 s. Your ${Math.floor(s.food)} food should last it (about ${need} needed).` : `Winter in 30 s! Ants stop foraging and need about ${need} food, you have ${Math.floor(s.food)}.` }); } } else s._ww = false;
     s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
 
     // pheromone decay
@@ -823,7 +825,7 @@
       if (zf[Z_STORE] > 0) s.food -= s.food * 0.015 * zf[Z_STORE] * DT;
       if (zf[Z_GARDEN] > 0) s.mulch -= s.mulch * 0.02 * zf[Z_GARDEN] * DT;
       const nf = s.zoneDug[Z_NURS] ? zf[Z_NURS] : zf[Z_QUEEN];
-      if (nf > 0 && s.brood.length && s.rand() < 0.08 * nf * DT * s.brood.length) { s.brood.pop(); s.events.push({ type: 'flood', msg: 'Brood drowned in the flooded nursery!' }); }
+      if (nf > 0 && s.brood.length && s.rand() < 0.08 * nf * DT * s.brood.length) { s.brood.pop(); s.events.push({ type: 'flood', msg: 'Brood drowned in the flooded nursery! Water fills the deepest tunnels first: dig an empty shaft deeper than your chambers.' }); }
     }
   }
 
