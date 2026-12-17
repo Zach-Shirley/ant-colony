@@ -1,0 +1,21 @@
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = 'C:/Users/Owner/AppData/Local/Temp/claude/s/731640011789/scratchpad';
+const TAG = process.env.TAG || 'look';
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(process.env.URL || 'http://127.0.0.1:5877/'); await page.evaluate(() => { localStorage.clear(); window.__antNoSave = 1; }); await page.reload();
+await page.click('#bPlay');
+// fast-forward with the bot-like setup: grow colony
+await page.evaluate(() => { const a = __ant, S = AntSim; for (let i = 0; i < 30 * 60 * 6; i++) S.step(a.s, 1 / 30); });
+await page.waitForTimeout(800);
+const shot = async (name, x, y, z) => { await page.evaluate(([x, y, z]) => { __ant.cam.x = x; __ant.cam.y = y; __ant.cam.z = z; }, [x, y, z]); await page.waitForTimeout(400); await page.screenshot({ path: `${SP}/${TAG}-${name}.png` }); };
+await shot('meadow', 480, 220, 2.2);
+await shot('nest', 480, 520, 2.4);
+await shot('wide', 480, 480, 0.9);
+const tp = await page.evaluate(() => { const t = performance.now(); __ant.redrawAll && __ant.redrawAll(); return performance.now() - t; });
+console.log('paint ms', tp);
+console.log(JSON.stringify({ n: await page.evaluate(() => __ant.s.n), errs }));
+await browser.close();

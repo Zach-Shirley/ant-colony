@@ -55,67 +55,168 @@
   }
 
   // ---------- terrain cache ----------
-  const tc = document.createElement('canvas'); tc.width = W * C; tc.height = H * C;
+  // Painted per pixel at RS x resolution. Each material (stone, rock, clay, tunnel) is a blurred
+  // cell mask cut at 0.5, so shapes come out as rounded blobs instead of square tiles.
+  const RS = 2, CR = C * RS;
+  const tc = document.createElement('canvas'); tc.width = W * CR; tc.height = H * CR;
   const tx = tc.getContext('2d');
   function hash(i, k) { let h = (i * 374761393 + k * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
   const ZONE_COL = ['#2e1c12', '#3c2234', '#41262b', '#3e2c12', '#1f3020'];
-  function soilCol(y, k) { const d = (y - SURF) / (H - SURF); const r = 122 - d * 40 + k * 10, g = 80 - d * 30 + k * 6, b = 48 - d * 18 + k * 4; return `rgb(${r | 0},${g | 0},${b | 0})`; }
-  function drawCell(i) {
-    const x = i % W, y = (i / W) | 0, px = x * C, py = y * C, c = s.cell[i];
-    if (y < SURF) {
-      const a = A.COL_AREA[x];
-      const base = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]][a];
-      const v = hash(i, 1) * 14 - 7;
-      tx.fillStyle = `rgb(${base[0] + v | 0},${base[1] + v | 0},${base[2] + v * 0.6 | 0})`;
-      tx.fillRect(px, py, C, C);
-      tx.fillStyle = 'rgba(30,60,20,.45)';
-      for (let k = 0; k < 3; k++) tx.fillRect(px + hash(i, k + 3) * 9, py + hash(i, k + 7) * 8, 1, 2 + hash(i, k + 9) * 2);
-      if (hash(i, 20) < 0.04) { tx.fillStyle = ['#f5e17a', '#f0f0f0', '#e98fb0'][(hash(i, 21) * 3) | 0]; tx.fillRect(px + 4, py + 4, 2, 2); }
-      if (c === STONE) rockCell(i, x, y, px, py, STONE, 132, 128, 120);
-      if (y === SURF - 1) { tx.fillStyle = 'rgba(40,24,14,.35)'; tx.fillRect(px, py + C - 2, C, 2); }
-      return;
+  const ZRGB = ZONE_COL.map(h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  // gaussian weights for a pixel's three nearest cell columns/rows
+  const WT = new Float32Array(CR * 5);
+  for (let p = 0; p < CR; p++) {
+    const sg = 0.62; let t = 0;
+    for (let j = -2; j <= 2; j++) { const d = (p + 0.5) / CR - 0.5 - j, w = Math.exp(-d * d / (2 * sg * sg)); WT[p * 5 + j + 2] = w; t += w; }
+    for (let j = 0; j < 5; j++) WT[p * 5 + j] /= t;
+  }
+  // tileable value noise, two octaves
+  const NN = 256, NZ = new Float32Array(NN * NN);
+  (function () {
+    for (const [per, amp] of [[32, 0.65], [8, 0.35]]) {
+      const g = NN / per, lat = []; for (let k = 0; k < g * g; k++) lat.push(hash(k + per * 977, 3));
+      for (let y = 0; y < NN; y++) for (let x = 0; x < NN; x++) {
+        const fx = x / per, fy = y / per, x0 = fx | 0, y0 = fy | 0; let u = fx - x0, v = fy - y0; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+        const L = (a, b) => lat[((b % g) * g) + (a % g)];
+        NZ[y * NN + x] += amp * ((L(x0, y0) * (1 - u) + L(x0 + 1, y0) * u) * (1 - v) + (L(x0, y0 + 1) * (1 - u) + L(x0 + 1, y0 + 1) * u) * v);
+      }
     }
-    const k = hash(i, 2);
-    if (c === TUN) {
-      tx.fillStyle = ZONE_COL[s.zone[i]] || ZONE_COL[0];
-      tx.fillRect(px, py, C, C);
-      // rims where soil meets tunnel
-      tx.fillStyle = 'rgba(0,0,0,.28)';
-      if (y > SURF && s.cell[i - W] !== TUN) tx.fillRect(px, py, C, 2);
-      if (x > 0 && s.cell[i - 1] !== TUN) tx.fillRect(px, py, 2, C);
-      if (x < W - 1 && s.cell[i + 1] !== TUN) tx.fillRect(px + C - 2, py, 2, C);
-      if (y < H - 1 && s.cell[i + W] !== TUN) { tx.fillStyle = 'rgba(160,110,70,.25)'; tx.fillRect(px, py + C - 2, C, 2); }
-      return;
+  })();
+  function ind(T, x, y) {
+    if (x < 0) x = 0; else if (x >= W) x = W - 1;
+    if (y >= H) y = H - 1;
+    if (T === TUN) { if (y < SURF) y = SURF; }
+    else if (y < 0) y = 0;
+    return s.cell[y * W + x] === T ? 1 : 0;
+  }
+  // padded per-material masks so the 5x5 blur is plain array reads
+  const PW = W + 4, MASK = {}; for (const T of [STONE, ROCK, CLAY, TUN]) MASK[T] = new Uint8Array(PW * (H + 4));
+  function buildMasks() {
+    for (const T of [STONE, ROCK, CLAY, TUN]) { const m = MASK[T]; for (let y = -2; y < H + 2; y++) for (let x = -2; x < W + 2; x++) m[(y + 2) * PW + x + 2] = ind(T, x, y); }
+  }
+  function field(T, X, Y) {
+    if (X < 0) X = 0; else if (X >= W * CR) X = W * CR - 1;
+    if (Y < 0) Y = 0; else if (Y >= H * CR) Y = H * CR - 1;
+    const cx = (X / CR) | 0, cy = (Y / CR) | 0, u = (X - cx * CR) * 5, v = (Y - cy * CR) * 5, m = MASK[T];
+    let f = 0, base = cy * PW + cx;
+    for (let k = 0; k < 5; k++, base += PW) {
+      const r = WT[u] * m[base] + WT[u + 1] * m[base + 1] + WT[u + 2] * m[base + 2] + WT[u + 3] * m[base + 3] + WT[u + 4] * m[base + 4];
+      f += WT[v + k] * r;
     }
-    if (c === ROCK) { tx.fillStyle = soilCol(y, k); tx.fillRect(px, py, C, C); rockCell(i, x, y, px, py, ROCK, 104, 99, 94); return; }
-    if (c === CLAY) {
-      const d = (y - SURF) / (H - SURF);
-      tx.fillStyle = `rgb(${150 - d * 40 + k * 10 | 0},${80 - d * 25 | 0},${54 - d * 15 | 0})`;
-    } else tx.fillStyle = soilCol(y, k);
-    tx.fillRect(px, py, C, C);
-    tx.fillStyle = 'rgba(0,0,0,.18)';
-    tx.fillRect(px + hash(i, 4) * 8, py + hash(i, 5) * 8, 2, 2);
-    tx.fillStyle = 'rgba(255,230,190,.10)';
-    tx.fillRect(px + hash(i, 6) * 8, py + hash(i, 7) * 8, 1, 1);
-    if (y === SURF) { tx.fillStyle = 'rgba(70,120,40,.6)'; tx.fillRect(px, py, C, 2); }
+    return f;
   }
-  function rockCell(i, x, y, px, py, T, r, g, b) {
-    const same = (dx, dy) => { const nx = x + dx, ny = y + dy; return nx >= 0 && ny >= 0 && nx < W && ny < H && s.cell[ny * W + nx] === T; };
-    const v = hash(i, 11) * 14 - 7;
-    tx.fillStyle = `rgb(${r + v | 0},${g + v | 0},${b + v | 0})`;
-    const u = same(0, -1), d = same(0, 1), l = same(-1, 0), rr = same(1, 0), R = T === STONE ? 5 : 4;
-    tx.beginPath();
-    if (tx.roundRect) tx.roundRect(px, py, C, C, [(!u && !l) ? R : 0, (!u && !rr) ? R : 0, (!d && !rr) ? R : 0, (!d && !l) ? R : 0]); else tx.rect(px, py, C, C);
-    tx.fill();
-    if (!u) { tx.fillStyle = 'rgba(255,255,255,.16)'; tx.fillRect(px + (l ? 0 : 2), py + 1, C - (l ? 0 : 2) - (rr ? 0 : 2), 2); }
-    if (!d) { tx.fillStyle = 'rgba(0,0,0,.25)'; tx.fillRect(px + (l ? 0 : 2), py + C - 2, C - (l ? 0 : 2) - (rr ? 0 : 2), 2); }
-    if (hash(i, 12) < 0.3) { tx.fillStyle = 'rgba(0,0,0,.12)'; tx.fillRect(px + hash(i, 13) * 6 + 1, py + hash(i, 14) * 6 + 2, 3, 1); }
+  const GRT = new Float32Array(NN * NN); for (let k = 0; k < NN * NN; k++) GRT[k] = hash(k, 77) - 0.5;
+  function cnt(T, x, y) { let n = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) n += ind(T, x + dx, y + dy); return n; }
+  function near(T, x, y, r) { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (ind(T, x + dx, y + dy)) return true; return false; }
+  const aa = f => { const a = (f - 0.5) / 0.07 + 0.5; return a < 0 ? 0 : a > 1 ? 1 : a; };
+  const GRASS_BASE = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]];
+  function paint(x0, y0, x1, y1) {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1);
+    const pw = (x1 - x0 + 1) * CR, ph = (y1 - y0 + 1) * CR;
+    buildMasks();
+    const img = tx.createImageData(pw, ph), d = img.data;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const under = cy >= SURF;
+      const nSt = under ? 0 : cnt(STONE, cx, cy), stShadow = !under && near(STONE, cx - 1, cy - 1, 2) && cnt(STONE, cx, cy) < 25;
+      const nCl = under ? cnt(CLAY, cx, cy) : 0, nRk = under ? cnt(ROCK, cx, cy) : 0, nTn = under ? cnt(TUN, cx, cy) : 0;
+      const gb = GRASS_BASE[A.COL_AREA[cx]] || GRASS_BASE[0];
+      for (let py = 0; py < CR; py++) {
+        const Y = cy * CR + py, row = ((Y - y0 * CR) * pw + (cx - x0) * CR) * 4;
+        for (let px = 0; px < CR; px++) {
+          const X = cx * CR + px, o = row + px * 4;
+          const ni = (Y & 255) * NN + (X & 255), n = NZ[ni], gr = GRT[ni], wob = (NZ[((Y >> 2) & 255) * NN + ((X >> 2) & 255)] - 0.5) * 0.45;
+          let r, g, b;
+          if (!under) {
+            const m = 0.86 + n * 0.28 + gr * 0.07;
+            r = gb[0] * m; g = gb[1] * m; b = gb[2] * m;
+            if (stShadow && field(STONE, X - 5, Y - 7) > 0.5) { r *= 0.72; g *= 0.74; b *= 0.72; }
+            if (nSt) {
+              const full = nSt === 25, f = full ? 1 : field(STONE, X, Y) + wob;
+              if (f > 0.4) {
+                const a = aa(f), up = full ? 0 : f - wob - field(STONE, X, Y - 6), dn = full ? 0 : f - wob - field(STONE, X, Y + 6);
+                let l = (0.9 + n * 0.22 + gr * 0.05 + Math.max(0, up) * 0.6 - Math.max(0, dn) * 0.55) * (1 - 0.22 * Math.max(0, 1 - (f - 0.5) / 0.1));
+                const sr = 134 * l, sg = 129 * l, sb = 120 * l;
+                r += (sr - r) * a; g += (sg - g) * a; b += (sb - b) * a;
+              }
+            }
+            if (cy === SURF - 1 && py >= CR - 3) { r *= 0.8; g *= 0.75; b *= 0.7; }
+          } else {
+            const dep = (Y / CR - SURF) / (H - SURF), m = 0.88 + n * 0.24 + gr * 0.08;
+            r = (122 - dep * 40) * m; g = (80 - dep * 30) * m; b = (48 - dep * 18) * m;
+            if (nCl) {
+              const a = nCl === 25 ? 1 : Math.min(1, Math.max(0, (field(CLAY, X, Y) + wob - 0.42) / 0.16));
+              if (a > 0) { r += ((150 - dep * 40) * m - r) * a; g += ((80 - dep * 25) * m - g) * a; b += ((54 - dep * 15) * m - b) * a; }
+            }
+            if (nRk) {
+              const full = nRk === 25, f = full ? 1 : field(ROCK, X, Y) + wob;
+              if (f > 0.4) {
+                const a = aa(f), up = full ? 0 : f - wob - field(ROCK, X, Y - 6), dn = full ? 0 : f - wob - field(ROCK, X, Y + 6);
+                const l = (0.88 + n * 0.22 + gr * 0.05 + Math.max(0, up) * 0.5 - Math.max(0, dn) * 0.6) * (1 - 0.3 * Math.max(0, 1 - (f - 0.5) / 0.1));
+                r += (104 * l - r) * a; g += (99 * l - g) * a; b += (94 * l - b) * a;
+              }
+            }
+            if (nTn) {
+              const f = nTn === 25 ? 1 : field(TUN, X, Y);
+              if (f > 0.3 && f <= 0.5) { const k = 1 - (f - 0.3) * 1.6; r *= k; g *= k; b *= k; } // dug rim
+              if (f > 0.4) {
+                const a = aa(f), ci = cy * W + cx;
+                let zi = ci; if (s.cell[ci] !== TUN) { const sx = px < CR / 2 ? -1 : 1, sy = py < CR / 2 ? -W : W; for (const q of [ci + sx, ci + sy, ci + sx + sy, ci - sx, ci - sy]) if (q >= 0 && q < W * H && s.cell[q] === TUN) { zi = q; break; } }
+                const zc = ZRGB[s.cell[zi] === TUN ? s.zone[zi] : 0] || ZRGB[0];
+                const ceil = nTn < 25 && field(TUN, X, Y - 7) < 0.5, floor = nTn < 25 && field(TUN, X, Y + 6) < 0.5;
+                let l = 1 + n * 0.12 + gr * 0.04, tr = zc[0] * l, tg = zc[1] * l, tb = zc[2] * l;
+                if (ceil) { tr *= 0.7; tg *= 0.7; tb *= 0.7; }
+                if (floor) { tr = tr * 0.55 + 70; tg = tg * 0.55 + 46; tb = tb * 0.55 + 28; }
+                r += (tr - r) * a; g += (tg - g) * a; b += (tb - b) * a;
+              }
+            }
+            if (cy === SURF && py < 3 && !(s.cell[cy * W + cx] === TUN)) { r = r * 0.5 + 35; g = g * 0.5 + 60; b = b * 0.5 + 20; }
+          }
+          d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+        }
+      }
+    }
+    tx.putImageData(img, x0 * CR, y0 * CR);
+    // small details: grass blades, flowers, pebbles
+    tx.setTransform(RS, 0, 0, RS, 0, 0);
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const i = cy * W + cx, px = cx * C, py = cy * C, c = s.cell[i];
+      if (cy < SURF) {
+        if (c === STONE || near(STONE, cx, cy, 0)) continue;
+        tx.fillStyle = 'rgba(30,62,20,.5)';
+        for (let k = 0; k < 4; k++) tx.fillRect(px + 1 + hash(i, k + 3) * 7.5, py + hash(i, k + 7) * 7, 0.7, 1.5 + hash(i, k + 9) * 2);
+        tx.fillStyle = 'rgba(150,200,90,.35)';
+        for (let k = 0; k < 2; k++) tx.fillRect(px + 1 + hash(i, k + 13) * 7.5, py + hash(i, k + 17) * 7, 0.6, 1.2 + hash(i, k + 19) * 1.5);
+        if (hash(i, 20) < 0.05) {
+          const fx = px + 2 + hash(i, 22) * 6, fy = py + 2 + hash(i, 23) * 6;
+          tx.fillStyle = ['#f5e17a', '#f0f0f0', '#e98fb0', '#b9a7f0'][(hash(i, 21) * 4) | 0];
+          for (let k = 0; k < 4; k++) { tx.beginPath(); tx.arc(fx + Math.cos(k * 1.57) * 1, fy + Math.sin(k * 1.57) * 1, 0.8, 0, 7); tx.fill(); }
+          tx.fillStyle = '#f6c14a'; tx.beginPath(); tx.arc(fx, fy, 0.6, 0, 7); tx.fill();
+        }
+      } else if (c === SOIL || c === CLAY) {
+        if (near(TUN, cx, cy, 0) || near(ROCK, cx, cy, 1)) continue;
+        if (hash(i, 30) < 0.22) { tx.fillStyle = 'rgba(40,24,14,.35)'; tx.beginPath(); tx.ellipse(px + 2 + hash(i, 31) * 6, py + 2 + hash(i, 32) * 6, 1 + hash(i, 33), 0.7 + hash(i, 34) * 0.6, hash(i, 35) * 3, 0, 7); tx.fill(); }
+        if (hash(i, 36) < 0.12) { tx.fillStyle = 'rgba(255,225,180,.14)'; tx.beginPath(); tx.arc(px + 2 + hash(i, 37) * 6, py + 2 + hash(i, 38) * 6, 0.7, 0, 7); tx.fill(); }
+        if (cy > SURF + 1 && cy < SURF + 7 && hash(i, 40) < 0.07) { // a few roots near the top
+          tx.strokeStyle = 'rgba(205,170,120,.32)'; tx.lineWidth = 0.6; tx.beginPath();
+          let rx = px + hash(i, 41) * C, ry = py; tx.moveTo(rx, ry);
+          for (let k = 0; k < 3; k++) { rx += (hash(i, 42 + k) - 0.5) * 6; ry += 3; tx.lineTo(rx, ry); }
+          tx.stroke();
+        }
+      }
+    }
+    tx.setTransform(1, 0, 0, 1, 0, 0);
   }
-  function drawTerrain() { for (let i = 0; i < W * H; i++) drawCell(i); }
-  function redrawAround(i) {
-    const x = i % W, y = (i / W) | 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H) drawCell(ny * W + nx); }
+  // painted lazily in tiles: visible tiles first, the rest one per frame
+  const TS = 12, TW = Math.ceil(W / TS), TH = Math.ceil(H / TS), tDirty = new Uint8Array(TW * TH); let tFirst = false;
+  function drawTerrain() { tDirty.fill(1); }
+  function paintTile(k) { tDirty[k] = 0; const x = (k % TW) * TS, y = ((k / TW) | 0) * TS; paint(x, y, x + TS - 1, y + TS - 1); }
+  function paintVisible(cx0, cx1, cy0, cy1) {
+    let any = false, n = 0;
+    for (let ty = (cy0 / TS) | 0; ty <= Math.min(TH - 1, (cy1 / TS) | 0); ty++) for (let tx2 = (cx0 / TS) | 0; tx2 <= Math.min(TW - 1, (cx1 / TS) | 0); tx2++) { const k = ty * TW + tx2; if (tDirty[k]) { any = true; if (n++ < (tFirst ? 6 : 99)) paintTile(k); } }
+    tFirst = true;
+    if (!any) { const k = tDirty.indexOf(1); if (k >= 0) paintTile(k); }
   }
+  function redrawAround(i) { const x = i % W, y = (i / W) | 0; paint(x - 2, y - 2, x + 2, y + 2); }
 
   // pheromone overlay
   const pc = document.createElement('canvas'); pc.width = W; pc.height = SURF;
@@ -170,8 +271,11 @@
     // only blit the visible part of the terrain
     const [wx0, wy0] = s2w(0, 0), [wx1, wy1] = s2w(vw, vh);
     const sx = Math.max(0, wx0 | 0), sy = Math.max(0, wy0 | 0), sw = Math.min(W * C, Math.ceil(wx1) + 1) - sx, sh = Math.min(H * C, Math.ceil(wy1) + 1) - sy;
-    if (sw > 0 && sh > 0) ctx.drawImage(tc, sx, sy, sw, sh, sx, sy, sw, sh);
     const cx0 = Math.max(0, (wx0 / C | 0) - 1), cx1 = Math.min(W - 1, (wx1 / C | 0) + 1), cy0 = Math.max(0, (wy0 / C | 0) - 1), cy1 = Math.min(H - 1, (wy1 / C | 0) + 1);
+    paintVisible(cx0, cx1, cy0, cy1);
+    ctx.imageSmoothingEnabled = z * dpr < RS;
+    if (sw > 0 && sh > 0) ctx.drawImage(tc, sx * RS, sy * RS, sw * RS, sh * RS, sx, sy, sw, sh);
+    ctx.imageSmoothingEnabled = false;
 
     // season tint on surface
     const tint = SEASON_TINT[s.season];
@@ -245,7 +349,7 @@
       }
       if (s.water[i]) {
         ctx.fillStyle = `rgba(70,130,210,${0.55 + Math.sin(t * 2 + x * 0.7) * 0.06})`;
-        ctx.fillRect(px, py, C, C);
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(px - 0.5, py + 1, C + 1, C - 1, 3); else ctx.rect(px, py, C, C); ctx.fill();
       }
     }
     // brood in nursery cells (or queen chamber)
@@ -470,7 +574,7 @@
   function paintAt(sx, sy) {
     const [x, y] = cellAt(sx, sy);
     const from = paintLast || [x, y];
-    let any = false;
+    let any = false, n = 0;
     line(from[0], from[1], x, y, (cx, cy) => { any = (tool === 'dig' ? A.markDig(s, cx, cy, true) : A.fillCell(s, cx, cy)) || any; });
     paintLast = [x, y];
     if (any) snd('click');
@@ -747,7 +851,7 @@
       }
     }
     s.events.length = 0;
-    if (s.changed.length) { for (const c of s.changed) redrawAround(c); s.changed.length = 0; }
+    if (s.changed.length) { if (s.changed.length > 40) drawTerrain(); else for (const c of s.changed) redrawAround(c); s.changed.length = 0; }
   }
 
   // ---------- pause / speed ----------
@@ -820,5 +924,5 @@
     save();
   };
   requestAnimationFrame(loop);
-  window.__ant = { get s() { return s; }, A, cam, render, dbg, save, setTool, openPanel, applyOffline, setPaused, get speed() { return speed; } };
+  window.__ant = { get s() { return s; }, A, cam, render, dbg, save, setTool, openPanel, applyOffline, setPaused, redrawAll: () => { drawTerrain(); for (let k = 0; k < tDirty.length; k++) paintTile(k); }, get speed() { return speed; } };
 })();

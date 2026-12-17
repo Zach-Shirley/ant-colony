@@ -87,3 +87,4 @@ for (let k = 0; k < total; k++) {
 }
 console.log(log.join('\n'));
 console.log('milestones', JSON.stringify(ms), 'peak', s.stats.peak, 'secs', (Date.now() - t0) / 1000);
+if (process.env.SAVE) require('fs').writeFileSync(process.env.SAVE, JSON.stringify(A.serialize(s)));

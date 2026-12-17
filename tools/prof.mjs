@@ -1,0 +1,14 @@
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const page = await browser.newPage();
+await page.goto('http://127.0.0.1:5877/'); await page.evaluate(() => { localStorage.clear(); window.__antNoSave = 1; }); await page.reload();
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Profiler.enable'); await cdp.send('Profiler.start');
+const r = await page.evaluate(() => { const o = []; for (let k = 0; k < 3; k++) { const t = performance.now(); __ant.redrawAll(); o.push(Math.round(performance.now() - t)); } return o; });
+const { profile } = await cdp.send('Profiler.stop');
+const self = {}; const dt = profile.timeDeltas; const byId = {}; for (const n of profile.nodes) byId[n.id] = n;
+profile.samples.forEach((id, k) => { const n = byId[id]; const key = n.callFrame.functionName + ':' + n.callFrame.lineNumber; self[key] = (self[key] || 0) + (dt[k] || 0) / 1000; });
+console.log(r, Object.entries(self).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => k + ' ' + Math.round(v)).join('\n'));
+await browser.close();

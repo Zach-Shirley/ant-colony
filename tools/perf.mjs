@@ -21,6 +21,7 @@ await page.evaluate((N) => {
   while (s.n < N) { const r = s.n % 5 === 0 ? 2 : s.n % 7 === 0 ? 1 : 0; s.n++; const i = s.n - 1; s.ax[i] = s.apx[i] = 48.5; s.ay[i] = s.apy[i] = 50.5; s.role[i] = r; s.st[i] = 1; s.under[i] = 1; s.hp[i] = 5; s.tx[i] = -1; s.aa[i] = 0; }
   for (let k = 0; k < 30 * 40; k++) A.step(s);
 }, N);
+await page.waitForTimeout(3000); // let lazy terrain tiles finish painting
 const cdp = await ctx.newCDPSession(page);
 await cdp.send('Emulation.setCPUThrottlingRate', { rate: +process.argv[3] || 1 });
 const r = await page.evaluate(async () => {
