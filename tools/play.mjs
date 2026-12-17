@@ -1,0 +1,28 @@
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = process.env.SP;
+const mode = process.argv[2] || 'phone';
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext(mode === 'phone' ? { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } : { viewport: { width: 1400, height: 850 } });
+const page = await ctx.newPage();
+const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto('http://127.0.0.1:5877/');
+await page.screenshot({ path: `${SP}/${mode}-0start.png` });
+await page.click('#bPlay');
+await page.waitForTimeout(500);
+await page.evaluate(() => { for (let k = 0; k < 30 * 60; k++) __ant.A.step(__ant.s); });
+await page.waitForTimeout(400);
+await page.screenshot({ path: `${SP}/${mode}-1.png` });
+// plan a store chamber and tunnel
+await page.evaluate(() => { const s = __ant.s, A = __ant.A; for (let y = 45; y < 52; y++) A.markDig(s, 44, y, true); A.placeChamber(s, 40, 52, 3); A.placeChamber(s, 56, 48, 2); for (let x=49;x<56;x++) A.markDig(s,x,48,true); });
+await page.evaluate(() => { for (let k = 0; k < 30 * 60; k++) __ant.A.step(__ant.s); });
+await page.waitForTimeout(400);
+await page.screenshot({ path: `${SP}/${mode}-2.png` });
+await page.click('[data-panel=colony]'); await page.waitForTimeout(300);
+await page.screenshot({ path: `${SP}/${mode}-3colony.png` });
+await page.click('#sheetClose'); await page.click('[data-panel=shop]'); await page.waitForTimeout(300);
+await page.screenshot({ path: `${SP}/${mode}-4shop.png` });
+const st = await page.evaluate(() => { const s = __ant.s; return { n: s.n, food: s.food, dug: s.stats.dug, goal: s.goal, del: s.stats.delivered }; });
+console.log(JSON.stringify(st), errs);
+await browser.close();

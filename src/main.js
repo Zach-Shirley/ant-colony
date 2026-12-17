@@ -1,0 +1,737 @@
+/* Ant Colony — rendering, input, UI, sound, saves. */
+(function () {
+  'use strict';
+  const A = window.AntSim;
+  const { W, H, SURF, NS, TUN, GRASS, SOIL, CLAY, ROCK, STONE } = A;
+  const C = 10; // world px per cell
+  const KEY = 'ant-colony:';
+  const $ = id => document.getElementById(id);
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let s = null, running = false, paused = false, speed = 1, tool = 'look', chamberZ = 3, showTrails = true;
+  let muted = localStorage.getItem(KEY + 'muted') === '1';
+  let vw = 0, vh = 0, dpr = 1;
+  const cam = { x: A.ENTRANCE_X * C, y: SURF * C, z: 1 };
+
+  // ---------- number format ----------
+  function fmt(n) {
+    n = Math.floor(n);
+    if (n < 10000) return String(n);
+    const u = ['K', 'M', 'B', 'T', 'Qa', 'Qi'];
+    let k = -1; let v = n;
+    while (v >= 1000 && k < u.length - 1) { v /= 1000; k++; }
+    return (v < 100 ? v.toFixed(1) : Math.floor(v)) + u[k];
+  }
+  function fmtTime(sec) { sec = Math.floor(sec); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? `${h}h ${m}m` : m ? `${m}m ${sec % 60}s` : `${sec}s`; }
+
+  // ---------- audio ----------
+  let ac = null; const lastSnd = {};
+  function audioInit() { if (ac) return; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } }
+  function snd(kind) {
+    if (muted || !ac || document.hidden) return;
+    const now = ac.currentTime;
+    const gap = { dig: 0.12, food: 0.09, hatch: 0.2 }[kind] || 0.05;
+    if (lastSnd[kind] && now - lastSnd[kind] < gap) return;
+    lastSnd[kind] = now;
+    const o = ac.createOscillator(), g = ac.createGain();
+    const P = {
+      dig: ['triangle', 140 + Math.random() * 60, 0.05, 0.04],
+      food: ['sine', 660 + Math.random() * 120, 0.06, 0.035],
+      hatch: ['sine', 880, 0.12, 0.05],
+      alarm: ['square', 220, 0.35, 0.05],
+      good: ['triangle', 520, 0.3, 0.07],
+      click: ['sine', 420, 0.05, 0.05],
+      rain: ['sawtooth', 90, 0.6, 0.03],
+    }[kind] || ['sine', 440, 0.1, 0.04];
+    o.type = P[0]; o.frequency.setValueAtTime(P[1], now);
+    if (kind === 'good') o.frequency.exponentialRampToValueAtTime(P[1] * 1.6, now + P[2]);
+    if (kind === 'alarm') o.frequency.setValueAtTime(P[1] * 1.25, now + 0.17);
+    g.gain.setValueAtTime(P[3], now); g.gain.exponentialRampToValueAtTime(0.0001, now + P[2]);
+    o.connect(g).connect(ac.destination); o.start(now); o.stop(now + P[2] + 0.02);
+  }
+  function setMute(m) {
+    muted = m; localStorage.setItem(KEY + 'muted', m ? '1' : '0');
+    $('bMute').classList.toggle('off', m);
+    $('muteIcon').setAttribute('d', m ? 'M4 9h4l5-4v14l-5-4H4zM16 9l6 6M22 9l-6 6' : 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12');
+  }
+
+  // ---------- terrain cache ----------
+  const tc = document.createElement('canvas'); tc.width = W * C; tc.height = H * C;
+  const tx = tc.getContext('2d');
+  function hash(i, k) { let h = (i * 374761393 + k * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  const ZONE_COL = ['#2e1c12', '#3c2234', '#41262b', '#3e2c12', '#1f3020'];
+  function soilCol(y, k) { const d = (y - SURF) / (H - SURF); const r = 122 - d * 40 + k * 10, g = 80 - d * 30 + k * 6, b = 48 - d * 18 + k * 4; return `rgb(${r | 0},${g | 0},${b | 0})`; }
+  function drawCell(i) {
+    const x = i % W, y = (i / W) | 0, px = x * C, py = y * C, c = s.cell[i];
+    if (y < SURF) {
+      const a = A.COL_AREA[x];
+      const base = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]][a];
+      const v = hash(i, 1) * 14 - 7;
+      tx.fillStyle = `rgb(${base[0] + v | 0},${base[1] + v | 0},${base[2] + v * 0.6 | 0})`;
+      tx.fillRect(px, py, C, C);
+      tx.fillStyle = 'rgba(30,60,20,.45)';
+      for (let k = 0; k < 3; k++) tx.fillRect(px + hash(i, k + 3) * 9, py + hash(i, k + 7) * 8, 1, 2 + hash(i, k + 9) * 2);
+      if (hash(i, 20) < 0.04) { tx.fillStyle = ['#f5e17a', '#f0f0f0', '#e98fb0'][(hash(i, 21) * 3) | 0]; tx.fillRect(px + 4, py + 4, 2, 2); }
+      if (c === STONE) rockCell(i, x, y, px, py, STONE, 132, 128, 120);
+      if (y === SURF - 1) { tx.fillStyle = 'rgba(40,24,14,.35)'; tx.fillRect(px, py + C - 2, C, 2); }
+      return;
+    }
+    const k = hash(i, 2);
+    if (c === TUN) {
+      tx.fillStyle = ZONE_COL[s.zone[i]] || ZONE_COL[0];
+      tx.fillRect(px, py, C, C);
+      // rims where soil meets tunnel
+      tx.fillStyle = 'rgba(0,0,0,.28)';
+      if (y > SURF && s.cell[i - W] !== TUN) tx.fillRect(px, py, C, 2);
+      if (x > 0 && s.cell[i - 1] !== TUN) tx.fillRect(px, py, 2, C);
+      if (x < W - 1 && s.cell[i + 1] !== TUN) tx.fillRect(px + C - 2, py, 2, C);
+      if (y < H - 1 && s.cell[i + W] !== TUN) { tx.fillStyle = 'rgba(160,110,70,.25)'; tx.fillRect(px, py + C - 2, C, 2); }
+      return;
+    }
+    if (c === ROCK) { tx.fillStyle = soilCol(y, k); tx.fillRect(px, py, C, C); rockCell(i, x, y, px, py, ROCK, 104, 99, 94); return; }
+    if (c === CLAY) {
+      const d = (y - SURF) / (H - SURF);
+      tx.fillStyle = `rgb(${150 - d * 40 + k * 10 | 0},${80 - d * 25 | 0},${54 - d * 15 | 0})`;
+    } else tx.fillStyle = soilCol(y, k);
+    tx.fillRect(px, py, C, C);
+    tx.fillStyle = 'rgba(0,0,0,.18)';
+    tx.fillRect(px + hash(i, 4) * 8, py + hash(i, 5) * 8, 2, 2);
+    tx.fillStyle = 'rgba(255,230,190,.10)';
+    tx.fillRect(px + hash(i, 6) * 8, py + hash(i, 7) * 8, 1, 1);
+    if (y === SURF) { tx.fillStyle = 'rgba(70,120,40,.6)'; tx.fillRect(px, py, C, 2); }
+  }
+  function rockCell(i, x, y, px, py, T, r, g, b) {
+    const same = (dx, dy) => { const nx = x + dx, ny = y + dy; return nx >= 0 && ny >= 0 && nx < W && ny < H && s.cell[ny * W + nx] === T; };
+    const v = hash(i, 11) * 14 - 7;
+    tx.fillStyle = `rgb(${r + v | 0},${g + v | 0},${b + v | 0})`;
+    const u = same(0, -1), d = same(0, 1), l = same(-1, 0), rr = same(1, 0), R = 4;
+    tx.beginPath();
+    if (tx.roundRect) tx.roundRect(px, py, C, C, [(!u && !l) ? R : 0, (!u && !rr) ? R : 0, (!d && !rr) ? R : 0, (!d && !l) ? R : 0]); else tx.rect(px, py, C, C);
+    tx.fill();
+    if (!u) { tx.fillStyle = 'rgba(255,255,255,.16)'; tx.fillRect(px + (l ? 0 : 2), py + 1, C - (l ? 0 : 2) - (rr ? 0 : 2), 2); }
+    if (!d) { tx.fillStyle = 'rgba(0,0,0,.25)'; tx.fillRect(px + (l ? 0 : 2), py + C - 2, C - (l ? 0 : 2) - (rr ? 0 : 2), 2); }
+    if (hash(i, 12) < 0.3) { tx.fillStyle = 'rgba(0,0,0,.12)'; tx.fillRect(px + hash(i, 13) * 6 + 1, py + hash(i, 14) * 6 + 2, 3, 1); }
+  }
+  function drawTerrain() { for (let i = 0; i < W * H; i++) drawCell(i); }
+  function redrawAround(i) {
+    const x = i % W, y = (i / W) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H) drawCell(ny * W + nx); }
+  }
+
+  // pheromone overlay
+  const pc = document.createElement('canvas'); pc.width = W; pc.height = SURF;
+  const pctx = pc.getContext('2d'); const pimg = pctx.createImageData(W, SURF);
+  function updatePher() {
+    const d = pimg.data;
+    for (let k = 0; k < NS; k++) {
+      const f = Math.min(1, s.pf[k] * 1.3), h = Math.min(1, s.ph[k]);
+      const o = k * 4;
+      if (f > h * 0.35) { d[o] = 255; d[o + 1] = 196; d[o + 2] = 80; d[o + 3] = f * 190; }
+      else { d[o] = 150; d[o + 1] = 175; d[o + 2] = 255; d[o + 3] = h * 60; }
+    }
+    pctx.putImageData(pimg, 0, 0);
+  }
+
+  // ---------- camera ----------
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    vw = window.innerWidth; vh = window.innerHeight;
+    cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+    clampCam();
+  }
+  function minZ() { return Math.max(vw / (W * C), vh / (H * C)); }
+  function clampCam() {
+    cam.z = Math.max(minZ(), Math.min(6, cam.z));
+    const hw = vw / 2 / cam.z, hh = vh / 2 / cam.z;
+    cam.x = Math.max(hw, Math.min(W * C - hw, cam.x));
+    cam.y = Math.max(hh, Math.min(H * C - hh, cam.y));
+  }
+  function fitStart() {
+    cam.z = Math.max(minZ(), Math.min(vw / (26 * C), vh / (55 * C)));
+    cam.x = A.ENTRANCE_X * C + C / 2; cam.y = (SURF - 2) * C; clampCam();
+  }
+  function s2w(sx, sy) { return [(sx - vw / 2) / cam.z + cam.x, (sy - vh / 2) / cam.z + cam.y]; }
+
+  // ---------- render ----------
+  let frame = 0;
+  const rainDrops = Array.from({ length: 140 }, () => [Math.random(), Math.random(), 0.6 + Math.random() * 0.4]);
+  const SEASON_TINT = [null, 'rgba(255,214,110,.07)', 'rgba(205,110,30,.2)', 'rgba(232,238,250,.62)'];
+  const ROLE_COL = ['#b8452a', '#7a1c12', '#e39a3c'];
+  const CARRY_COL = { seed: '#e8c46a', leaf: '#6fbf4a', berry: '#c2304a', crumb: '#f3dcae', protein: '#d48a6a' };
+  const ZONE_MARK = ['rgba(255,225,170,.22)', 'rgba(200,140,255,.3)', 'rgba(230,140,160,.32)', 'rgba(240,170,60,.32)', 'rgba(150,215,130,.32)'];
+
+  function render(alpha) {
+    frame++;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#140a09'; ctx.fillRect(0, 0, vw, vh);
+    const z = cam.z;
+    const ox = vw / 2 - cam.x * z, oy = vh / 2 - cam.y * z;
+    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * ox, dpr * oy);
+    // only blit the visible part of the terrain
+    const [wx0, wy0] = s2w(0, 0), [wx1, wy1] = s2w(vw, vh);
+    const sx = Math.max(0, wx0 | 0), sy = Math.max(0, wy0 | 0), sw = Math.min(W * C, Math.ceil(wx1) + 1) - sx, sh = Math.min(H * C, Math.ceil(wy1) + 1) - sy;
+    if (sw > 0 && sh > 0) ctx.drawImage(tc, sx, sy, sw, sh, sx, sy, sw, sh);
+    const cx0 = Math.max(0, (wx0 / C | 0) - 1), cx1 = Math.min(W - 1, (wx1 / C | 0) + 1), cy0 = Math.max(0, (wy0 / C | 0) - 1), cy1 = Math.min(H - 1, (wy1 / C | 0) + 1);
+
+    // season tint on surface
+    const tint = SEASON_TINT[s.season];
+    if (tint && wy0 < SURF * C) { ctx.fillStyle = tint; ctx.fillRect(0, 0, W * C, SURF * C - 2); }
+    // depth darkening
+    if (wy1 > SURF * C) {
+      const g = ctx.createLinearGradient(0, SURF * C, 0, H * C); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.4)');
+      ctx.fillStyle = g; ctx.fillRect(0, SURF * C, W * C, (H - SURF) * C);
+    }
+    // pheromones
+    if (showTrails && wy0 < SURF * C) {
+      if (frame % 2 === 0) updatePher();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(pc, 0, 0, W, SURF, 0, 0, W * C, SURF * C);
+      ctx.imageSmoothingEnabled = false;
+    }
+    // chamber contents, marks, water
+    drawUnderground(cx0, cx1, Math.max(SURF, cy0), cy1);
+    // mounds
+    for (const e of s.entrances) drawMound(e * C + C / 2, SURF * C - 1, 9, '#8a5a36');
+    if (s.rival.alive) drawMound(A.MOUND.x * C, A.MOUND.y * C, 26, '#3a2a22', true);
+    // food piles
+    for (const p of s.piles) drawPile(p);
+    // queen
+    drawQueen();
+    // ants
+    drawAnts(alpha, wx0, wy0, wx1, wy1);
+    // enemies
+    for (const e of s.enemies) drawEnemy(e);
+    // locked areas
+    drawLocks();
+    // chamber ghost
+    if (ghost && (tool === 'chamber')) drawGhost();
+    // rain
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (s.rain) drawRain(oy + SURF * C * z);
+  }
+
+  function drawUnderground(x0, x1, y0, y1) {
+    const t = performance.now() / 1000;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * W + x, px = x * C, py = y * C;
+      if (s.mark[i] && s.cell[i] !== TUN) {
+        ctx.fillStyle = ZONE_MARK[s.zone[i]];
+        ctx.fillRect(px + 1, py + 1, C - 2, C - 2);
+        const p = s.dig[i] / (s.cell[i] === CLAY ? 3.2 : 1.4);
+        if (p > 0) { ctx.fillStyle = 'rgba(30,18,10,.7)'; ctx.fillRect(px + 1, py + C - 1 - (C - 2) * p, C - 2, (C - 2) * p); }
+        continue;
+      }
+      if (s.cell[i] !== TUN) continue;
+      const z = s.zone[i];
+      if (z === A.Z_STORE) {
+        const fill = s.food / s.storeCap;
+        const nd = Math.round(fill * 5);
+        ctx.fillStyle = '#e0aa48';
+        for (let k = 0; k < nd; k++) ctx.fillRect(px + 1 + hash(i, k + 30) * 7, py + 4 + hash(i, k + 40) * 5, 2, 2);
+      } else if (z === A.Z_GARDEN) {
+        const fill = s.mulchCap ? s.mulch / s.mulchCap : 0;
+        const nd = Math.round(fill * 4);
+        for (let k = 0; k < nd; k++) { ctx.fillStyle = k % 2 ? '#e9efe0' : '#cfe0c0'; ctx.beginPath(); ctx.arc(px + 2 + hash(i, k + 50) * 6, py + 6 + hash(i, k + 60) * 3, 1.6, 0, 7); ctx.fill(); }
+      }
+      if (s.water[i]) {
+        ctx.fillStyle = `rgba(70,130,210,${0.55 + Math.sin(t * 2 + x * 0.7) * 0.06})`;
+        ctx.fillRect(px, py, C, C);
+      }
+    }
+    // brood in nursery cells (or queen chamber)
+    if (s.brood.length) {
+      const cells = s._broodCells || (s._broodCells = []);
+      if (s._broodKey !== s.tunnels + ':' + s.zoneDug.join()) {
+        cells.length = 0; const want = s.zoneDug[A.Z_NURS] ? A.Z_NURS : A.Z_QUEEN;
+        for (let i = SURF * W; i < W * H; i++) if (s.cell[i] === TUN && s.zone[i] === want) cells.push(i);
+        s._broodKey = s.tunnels + ':' + s.zoneDug.join();
+      }
+      if (cells.length) for (let k = 0; k < s.brood.length; k++) {
+        const b = s.brood[k], c = cells[(k * 7) % cells.length];
+        const px = (c % W) * C + 2 + (k * 37 % 6), py = ((c / W) | 0) * C + 4 + (k * 13 % 4);
+        const ph = b.t / (b.r === 1 ? 50 : 35);
+        ctx.fillStyle = ph < 0.3 ? '#fffaf0' : ph < 0.7 ? '#f2e6cf' : '#d9c09a';
+        ctx.beginPath(); ctx.ellipse(px, py, ph < 0.3 ? 1.3 : 2, ph < 0.3 ? 1 : 1.4, 0.4, 0, 7); ctx.fill();
+      }
+    }
+  }
+  function drawMound(x, y, r, col, rival) {
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x, y - r * 0.15, r * 0.25, r * 0.15, 0, 0, 7); ctx.fill();
+    if (rival) {
+      const hp = s.rival.hp / s.rival.mhp;
+      ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - 20, y - r * 0.8, 40, 4);
+      ctx.fillStyle = '#d23a2a'; ctx.fillRect(x - 20, y - r * 0.8, 40 * hp, 4);
+    }
+  }
+  function drawPile(p) {
+    const x = p.x * C, y = p.y * C, f = Math.sqrt(p.amt / p.max), r = 3 + 7 * f;
+    const col = CARRY_COL[p.type];
+    if (p.type === 'leaf') {
+      ctx.fillStyle = '#5aa63a';
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(x + (k - 1) * r * 0.5, y + (k % 2) * 2, r * 0.7, r * 0.35, k * 0.9, 0, 7); ctx.fill(); }
+      ctx.strokeStyle = '#2f6a1e'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x - r * 0.8, y); ctx.lineTo(x + r * 0.8, y + 1); ctx.stroke();
+      return;
+    }
+    if (p.type === 'crumb') {
+      ctx.fillStyle = '#c98f4a'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - r, y - r * 0.7, r * 2, r * 1.4, 3) : ctx.rect(x - r, y - r * .7, r * 2, r * 1.4); ctx.fill();
+      ctx.fillStyle = col; ctx.fillRect(x - r * 0.7, y - r * 0.4, r * 1.4, r * 0.9); return;
+    }
+    const n = Math.max(2, Math.round(3 + f * 6));
+    for (let k = 0; k < n; k++) {
+      const a = k * 2.4, d = (k / n) * r * 0.8;
+      ctx.fillStyle = k % 3 === 0 ? 'rgba(0,0,0,.25)' : col;
+      ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.7, p.type === 'berry' ? 2.2 : 1.8, p.type === 'berry' ? 2.2 : 1.2, a, 0, 7); ctx.fill();
+    }
+  }
+  function drawQueen() {
+    if (!s._qc || s._qk !== s.tunnels) {
+      let sx = 0, sy = 0, n = 0;
+      for (let i = SURF * W; i < W * H; i++) if (s.zone[i] === A.Z_QUEEN && s.cell[i] === TUN) { sx += i % W; sy += (i / W) | 0; n++; }
+      s._qc = n ? [sx / n + 0.5, sy / n + 0.5] : [A.ENTRANCE_X + 0.5, SURF + 8.5]; s._qk = s.tunnels;
+    }
+    const t = performance.now() / 1000;
+    const x = (s._qc[0] + Math.sin(t * 0.3) * 1.2) * C, y = s._qc[1] * C + 1;
+    const flood = s.zoneFlood && s.zoneFlood[A.Z_QUEEN] > 0.5;
+    ctx.save(); ctx.translate(x, y);
+    ctx.strokeStyle = '#5a1a10'; ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let k = -1; k <= 1; k++) { const w = Math.sin(t * 3 + k) * 1; ctx.moveTo(k * 2.5, 0); ctx.lineTo(k * 3.5 + w, 4); ctx.moveTo(k * 2.5, 0); ctx.lineTo(k * 3.5 - w, -4); }
+    ctx.stroke();
+    ctx.fillStyle = '#c4532f'; ctx.beginPath(); ctx.ellipse(-6, 0, 6.5, 3.6, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#9e3a22'; ctx.beginPath(); ctx.ellipse(0, 0, 2.8, 2.2, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(4.2, 0, 2.2, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,220,120,.9)'; ctx.beginPath(); ctx.moveTo(3, -3); ctx.lineTo(4, -5); ctx.lineTo(5, -3.4); ctx.lineTo(6, -5); ctx.lineTo(6.2, -3); ctx.fill();
+    ctx.restore();
+    if (flood) { ctx.fillStyle = '#9cc7ff'; ctx.font = '6px system-ui'; ctx.fillText('!', x - 1, y - 7); }
+  }
+  function drawAnts(alpha, wx0, wy0, wx1, wy1) {
+    const n = s.n, k = C; // world space, 1 cell = C units
+    const z = cam.z, big = z * C > 16;
+    const m = 1.2;
+    const bx0 = wx0 / C - m, bx1 = wx1 / C + m, by0 = wy0 / C - m, by1 = wy1 / C + m;
+    const t = performance.now() / 120;
+    for (let r = 0; r < 3; r++) {
+      ctx.fillStyle = ROLE_COL[r];
+      const sz = r === 1 ? 2.0 : r === 2 ? 1.5 : 1.7;
+      const hs = r === 1 ? 2.6 : sz;
+      if (big) { ctx.strokeStyle = 'rgba(40,10,5,.8)'; ctx.lineWidth = 0.45; ctx.beginPath(); }
+      for (let i = 0; i < n; i++) {
+        if (s.role[i] !== r) continue;
+        const ax = s.apx[i] + (s.ax[i] - s.apx[i]) * alpha, ay = s.apy[i] + (s.ay[i] - s.apy[i]) * alpha;
+        if (ax < bx0 || ax > bx1 || ay < by0 || ay > by1) continue;
+        const a = s.aa[i], ca = Math.cos(a), sa = Math.sin(a);
+        const x = ax * k, y = ay * k;
+        ctx.fillRect(x - ca * 2.2 - sz * 0.65, y - sa * 2.2 - sz * 0.65, sz * 1.3, sz * 1.3);
+        ctx.fillRect(x - sz * 0.45, y - sz * 0.45, sz * 0.9, sz * 0.9);
+        ctx.fillRect(x + ca * 1.9 - hs * 0.5, y + sa * 1.9 - hs * 0.5, hs, hs);
+        if (big) {
+          const w = Math.sin(t + i) * 0.6;
+          for (let L = -1; L <= 1; L++) {
+            const bx = x + ca * L * 0.9, by = y + sa * L * 0.9;
+            ctx.moveTo(bx, by); ctx.lineTo(bx - sa * 2 + ca * (L * 0.8 + w), by + ca * 2 + sa * (L * 0.8 + w));
+            ctx.moveTo(bx, by); ctx.lineTo(bx + sa * 2 + ca * (L * 0.8 - w), by - ca * 2 + sa * (L * 0.8 - w));
+          }
+        }
+      }
+      if (big) ctx.stroke();
+    }
+    // carried items
+    for (let i = 0; i < n; i++) {
+      const c = s.carry[i]; if (!c) continue;
+      const ax = s.apx[i] + (s.ax[i] - s.apx[i]) * alpha, ay = s.apy[i] + (s.ay[i] - s.apy[i]) * alpha;
+      if (ax < bx0 || ax > bx1 || ay < by0 || ay > by1) continue;
+      const a = s.aa[i];
+      ctx.fillStyle = CARRY_COL[A.FOOD_TYPES[c - 1]] || '#fff';
+      ctx.fillRect(ax * k + Math.cos(a) * 3.6 - 1.2, ay * k + Math.sin(a) * 3.6 - 1.2, 2.4, 2.4);
+    }
+  }
+  function drawAnt(x, y, a, col, scale) {
+    const ca = Math.cos(a), sa = Math.sin(a), sz = 1.7 * scale;
+    ctx.fillStyle = col;
+    ctx.fillRect(x - ca * 2.2 * scale - sz * 0.65, y - sa * 2.2 * scale - sz * 0.65, sz * 1.3, sz * 1.3);
+    ctx.fillRect(x - sz * 0.45, y - sz * 0.45, sz * 0.9, sz * 0.9);
+    ctx.fillRect(x + ca * 1.9 * scale - sz * 0.5, y + sa * 1.9 * scale - sz * 0.5, sz, sz);
+  }
+  function drawEnemy(e) {
+    if (e.wait > 0) return;
+    const x = e.x * C, y = e.y * C;
+    if (e.k === 0) {
+      const t = performance.now() / 90;
+      ctx.strokeStyle = '#1b1414'; ctx.lineWidth = 1.2; ctx.beginPath();
+      for (let L = 0; L < 4; L++) for (const sd of [-1, 1]) {
+        const ba = e.a + sd * (0.6 + L * 0.5) + Math.sin(t + L * 1.7 + sd) * 0.15;
+        const kx = x + Math.cos(ba) * 7, ky = y + Math.sin(ba) * 7;
+        ctx.moveTo(x, y); ctx.lineTo(kx, ky - 2); ctx.lineTo(kx + Math.cos(ba) * 5, ky + Math.sin(ba) * 5);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#2a2020'; ctx.beginPath(); ctx.ellipse(x - Math.cos(e.a) * 4, y - Math.sin(e.a) * 4, 5.5, 4.5, e.a, 0, 7); ctx.fill();
+      ctx.fillStyle = '#3a2c2a'; ctx.beginPath(); ctx.arc(x + Math.cos(e.a) * 2, y + Math.sin(e.a) * 2, 3.2, 0, 7); ctx.fill();
+      ctx.fillStyle = '#d93a2a'; ctx.fillRect(x + Math.cos(e.a) * 3.5 - 1, y + Math.sin(e.a) * 3.5 - 1, 2, 2);
+      hpBar(x, y - 10, e.hp / e.mhp, 16);
+    } else {
+      drawAnt(x, y, e.a, '#141414', 1.1);
+      if (e.carry) { ctx.fillStyle = '#e8c46a'; ctx.fillRect(x + Math.cos(e.a) * 3.8 - 1.2, y + Math.sin(e.a) * 3.8 - 1.2, 2.4, 2.4); }
+    }
+  }
+  function hpBar(x, y, f, w) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - w / 2, y, w, 2.5); ctx.fillStyle = '#e2553f'; ctx.fillRect(x - w / 2, y, w * Math.max(0, f), 2.5); }
+  function drawLocks() {
+    for (let k = 1; k < A.AREAS.length; k++) {
+      if (s.unlocked[k]) continue;
+      const a = A.AREAS[k], x0 = a.x0 * C, w = (a.x1 - a.x0) * C;
+      const rival = k === 4;
+      ctx.fillStyle = rival ? 'rgba(20,6,6,.32)' : 'rgba(16,10,8,.62)';
+      ctx.fillRect(x0, 0, w, SURF * C);
+      ctx.fillStyle = 'rgba(16,10,8,.5)'; ctx.fillRect(x0, SURF * C, w, (H - SURF) * C);
+      // tall grass edge
+      ctx.strokeStyle = rival ? 'rgba(120,40,30,.5)' : 'rgba(90,140,60,.55)'; ctx.lineWidth = 1.2; ctx.beginPath();
+      const edge = k === 2 || k === 4 ? a.x1 * C : x0;
+      for (let y = 2; y < SURF * C; y += 6) { ctx.moveTo(edge, y); ctx.lineTo(edge + (k === 2 || k === 4 ? -4 : 4), y - 5); }
+      ctx.stroke();
+      ctx.fillStyle = '#f3e6df'; ctx.textAlign = 'center'; ctx.font = '600 9px system-ui';
+      const cx = x0 + w / 2, cy = (rival ? 15 : 17) * C;
+      ctx.fillText(a.name, cx, cy);
+      ctx.font = '7px system-ui'; ctx.fillStyle = 'rgba(243,230,223,.75)';
+      ctx.fillText(rival ? 'Enemy colony · conquer it' : `${fmt(a.cost)} food · ${a.ants} ants`, cx, cy + 10);
+    }
+    ctx.textAlign = 'left';
+  }
+  function drawGhost() {
+    const [gx, gy] = ghost;
+    ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 0.8; ctx.setLineDash([2, 2]);
+    A.shapeChamber(gy, gx, (x, y) => {
+      if (x < 0 || x >= W || y <= SURF || y >= H) return;
+      const i = y * W + x, ok = s.cell[i] === TUN || A.diggable(s, i);
+      ctx.fillStyle = ok ? ZONE_MARK[chamberZ] : 'rgba(255,60,40,.35)';
+      ctx.fillRect(x * C, y * C, C, C);
+    });
+    ctx.setLineDash([]);
+  }
+  function drawRain(groundY) {
+    const h = Math.min(vh, Math.max(0, groundY));
+    if (h <= 0) return;
+    ctx.strokeStyle = 'rgba(170,200,255,.45)'; ctx.lineWidth = 1; ctx.beginPath();
+    const tt = performance.now() / 1000;
+    for (const d of rainDrops) {
+      const x = ((d[0] * vw + tt * 60 * d[2]) % vw), y = ((d[1] + tt * 1.4 * d[2]) % 1) * h;
+      ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 10);
+    }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(40,60,100,.12)'; ctx.fillRect(0, 0, vw, h);
+  }
+
+  // ---------- input ----------
+  const ptrs = new Map(); let pinch = null, ghost = null, paintLast = null, downAt = null, moved = 0;
+  function cellAt(sx, sy) { const [wx, wy] = s2w(sx, sy); return [Math.floor(wx / C), Math.floor(wy / C)]; }
+  function line(x0, y0, x1, y1, fn) {
+    const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = dx + dy;
+    for (let k = 0; k < 200; k++) { fn(x0, y0); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
+  }
+  function paintAt(sx, sy) {
+    const [x, y] = cellAt(sx, sy);
+    const from = paintLast || [x, y];
+    let any = false;
+    line(from[0], from[1], x, y, (cx, cy) => { any = (tool === 'dig' ? A.markDig(s, cx, cy, true) : A.fillCell(s, cx, cy)) || any; });
+    paintLast = [x, y];
+    if (any) snd('click');
+  }
+  cv.addEventListener('pointerdown', e => {
+    if (!running) return;
+    audioInit();
+    cv.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button });
+    closePop();
+    if (ptrs.size === 2) {
+      const [p, q] = [...ptrs.values()];
+      pinch = { d: Math.hypot(p.x - q.x, p.y - q.y), mx: (p.x + q.x) / 2, my: (p.y + q.y) / 2, z: cam.z, cx: cam.x, cy: cam.y };
+      paintLast = null; return;
+    }
+    downAt = { x: e.clientX, y: e.clientY }; moved = 0;
+    const panBtn = e.button === 1 || e.button === 2;
+    if (!panBtn && (tool === 'dig' || tool === 'erase')) { paintLast = null; paintAt(e.clientX, e.clientY); }
+    if (tool === 'chamber') ghost = cellAt(e.clientX, e.clientY);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!running) return;
+    if (tool === 'chamber' && e.pointerType === 'mouse' && !ptrs.size) ghost = cellAt(e.clientX, e.clientY);
+    const p = ptrs.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const nz = Math.max(minZ(), Math.min(6, pinch.z * d / pinch.d));
+      // keep the world point under the start midpoint under the current midpoint
+      const wx = (pinch.mx - vw / 2) / pinch.z + pinch.cx, wy = (pinch.my - vh / 2) / pinch.z + pinch.cy;
+      cam.z = nz; cam.x = wx - (mx - vw / 2) / nz; cam.y = wy - (my - vh / 2) / nz; clampCam();
+      return;
+    }
+    moved += Math.abs(dx) + Math.abs(dy);
+    const panBtn = p.b === 1 || p.b === 2;
+    if (!panBtn && (tool === 'dig' || tool === 'erase')) { paintAt(e.clientX, e.clientY); return; }
+    if (tool === 'chamber' && !panBtn && moved < 10) { ghost = cellAt(e.clientX, e.clientY); return; }
+    cam.x -= dx / cam.z; cam.y -= dy / cam.z; clampCam();
+  });
+  function endPtr(e) {
+    const p = ptrs.get(e.pointerId); if (!p) return;
+    ptrs.delete(e.pointerId);
+    if (pinch) { if (ptrs.size < 2) pinch = null; downAt = null; return; }
+    if (downAt && moved < 10 && p.b === 0) tap(e.clientX, e.clientY);
+    downAt = null; paintLast = null;
+    if (e.pointerType !== 'mouse' && tool === 'chamber') ghost = null;
+  }
+  cv.addEventListener('pointerup', endPtr);
+  cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch = null; downAt = null; });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [wx, wy] = s2w(e.clientX, e.clientY);
+    cam.z = Math.max(minZ(), Math.min(6, cam.z * Math.exp(-e.deltaY * 0.0015)));
+    cam.x = wx - (e.clientX - vw / 2) / cam.z; cam.y = wy - (e.clientY - vh / 2) / cam.z; clampCam();
+  }, { passive: false });
+  function tap(sx, sy) {
+    const [x, y] = cellAt(sx, sy);
+    if (tool === 'chamber') {
+      const n = A.placeChamber(s, x, y, chamberZ);
+      if (n) { snd('click'); hint('Workers will dig it. Connect it to a tunnel if it is not touching one.'); }
+      else toast('Pick soil you can dig (not rock, not locked land).', 'warn');
+      return;
+    }
+    if (tool === 'look' && y >= 0 && y < SURF) {
+      const k = A.COL_AREA[Math.max(0, Math.min(W - 1, x))];
+      if (!s.unlocked[k]) openPanel('shop');
+    }
+  }
+  window.addEventListener('keydown', e => {
+    if (!running || e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); setPaused(!paused); }
+    else if (e.key === 'm' || e.key === 'M') setMute(!muted);
+    else if (e.key === 's' || e.key === 'S') cycleSpeed();
+    else if (e.key === 't' || e.key === 'T') showTrails = !showTrails;
+    else if (e.key >= '1' && e.key <= '4') setTool(['look', 'dig', 'chamber', 'erase'][+e.key - 1]);
+    else if (e.key === 'Escape') { closeSheet(); closePop(); }
+  });
+
+  // ---------- UI ----------
+  function setTool(t) {
+    tool = t; ghost = null;
+    document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+    cv.classList.toggle('paint', t !== 'look');
+    if (t === 'chamber') openPop(); else closePop();
+    hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Two fingers to move.', chamber: 'Tap soil next to a tunnel to plan a chamber.', erase: 'Drag over plans to cancel them, or over a chamber to clear its type.' }[t]);
+  }
+  function openPop() { $('chamberPick').classList.remove('hidden'); document.querySelectorAll('#chamberPick button').forEach(b => b.classList.toggle('on', +b.dataset.z === chamberZ)); }
+  function closePop() { $('chamberPick').classList.add('hidden'); }
+  document.querySelectorAll('#tools [data-tool]').forEach(b => b.addEventListener('click', () => { audioInit(); setTool(b.dataset.tool); snd('click'); }));
+  document.querySelectorAll('#tools [data-panel]').forEach(b => b.addEventListener('click', () => { audioInit(); openPanel(b.dataset.panel); snd('click'); }));
+  document.querySelectorAll('#chamberPick button').forEach(b => b.addEventListener('click', () => { chamberZ = +b.dataset.z; openPop(); snd('click'); hint('Now tap soil next to a tunnel.'); }));
+  let hintT = 0;
+  function hint(t) { $('hint').textContent = t || ''; hintT = performance.now() + 5000; }
+  function toast(msg, cls) {
+    const el = document.createElement('div'); el.className = 'toast ' + (cls || ''); el.textContent = msg;
+    const box = $('toasts'); box.appendChild(el);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => el.remove(), 3800);
+  }
+
+  let panel = null;
+  function openPanel(p) { panel = p; $('sheet').classList.remove('hidden'); renderPanel(true); if (p === 'goals') $('goalDot').classList.add('hidden'); }
+  function closeSheet() { panel = null; $('sheet').classList.add('hidden'); }
+  $('sheetClose').onclick = closeSheet;
+  $('sheet').addEventListener('pointerdown', e => { if (e.target === $('sheet')) closeSheet(); });
+  let lastPanelSig = '';
+  function renderPanel(force) {
+    if (!panel) return;
+    const body = $('sheetBody');
+    if (panel === 'colony') {
+      const sig = 'c' + Math.floor(s.food) + s.n + s.roleCount.join() + s.attack + s.rival.alive + s.brood.length;
+      if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
+      $('sheetTitle').textContent = 'Colony';
+      const rc = s.roleCount;
+      if (force || !body.querySelector('.mix')) {
+        body.innerHTML = `
+        <h3>Queen's egg mix</h3>
+        <p class="help">The queen lays what the colony lacks. Workers forage and dig, soldiers fight, scouts find new food fast.</p>
+        <div class="mix">
+          <label><span>Workers</span><input type="range" min="0" max="100" data-r="0"><span class="pct"></span></label>
+          <label><span>Soldiers</span><input type="range" min="0" max="100" data-r="1"><span class="pct"></span></label>
+          <label><span>Scouts</span><input type="range" min="0" max="100" data-r="2"><span class="pct"></span></label>
+        </div>
+        <div class="stats" id="cStats"></div>
+        <h3>Rival Hill</h3><div id="cWar"></div>
+        <h3>View</h3>
+        <div class="row"><div class="grow"><div class="t">Pheromone trails</div><div class="d">Gold leads to food, blue leads home.</div></div><button class="btn ghost" id="bTrails"></button></div>`;
+        body.querySelectorAll('.mix input').forEach(inp => {
+          inp.value = s.mix[+inp.dataset.r];
+          inp.oninput = () => { s.mix[+inp.dataset.r] = +inp.value; if (s.mix[0] + s.mix[1] + s.mix[2] === 0) s.mix[0] = 1; updMix(); };
+        });
+        $('bTrails').onclick = () => { showTrails = !showTrails; renderPanel(true); };
+      }
+      updMix();
+      $('bTrails').textContent = showTrails ? 'On' : 'Off';
+      const st = [
+        ['Workers', rc[0]], ['Soldiers', rc[1]], ['Scouts', rc[2]], ['Brood', `${s.brood.length}/${s.broodCap}`],
+        ['Housing', `${s.n + s.brood.length}/${s.housing}`], ['Store', `${fmt(s.food)}/${fmt(s.storeCap)}`],
+        ['Food in /min', fmt(s.incomeEMA * 60)], ['Eaten /min', (s.upkeep * 60).toFixed(1)],
+        ['Mulch', `${fmt(s.mulch)}/${fmt(s.mulchCap)}`], ['Year', s.year], ['Born', fmt(s.stats.born)], ['Dug', fmt(s.stats.dug)],
+      ];
+      $('cStats').innerHTML = st.map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('');
+      const war = $('cWar');
+      if (!s.rival.alive) war.innerHTML = `<div class="row"><div class="grow"><div class="t">Conquered</div><div class="d">The Rival Hill is yours.</div></div></div>`;
+      else if (s.attack) { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack under way</div><div class="d">Nest health ${Math.ceil(s.rival.hp)}/${s.rival.mhp}</div></div><button class="btn ghost" id="bRecall">Recall</button></div>`; $('bRecall').onclick = () => { A.recall(s); renderPanel(true); }; }
+      else { war.innerHTML = `<div class="row"><div class="grow"><div class="t">Attack the Rival Hill</div><div class="d">Send every soldier. Needs 15 soldiers (you have ${rc[1]}). Nest health ${Math.ceil(s.rival.hp)}.</div></div><button class="btn" id="bAttack" ${rc[1] < 15 ? 'disabled' : ''}>Attack</button></div>`; $('bAttack').onclick = () => { if (A.startAttack(s)) { closeSheet(); cam.x = A.MOUND.x * C; cam.y = A.MOUND.y * C; clampCam(); } }; }
+    } else if (panel === 'shop') {
+      const sig = 's' + Math.floor(s.food) + s.n + JSON.stringify(s.up) + s.unlocked.join();
+      if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
+      $('sheetTitle').textContent = 'Shop';
+      let h = `<p class="help">Spend stored food. Bigger stores let you save for bigger things.</p><h3>Territory</h3>`;
+      for (let k = 1; k < 4; k++) {
+        const a = A.AREAS[k];
+        if (s.unlocked[k]) { h += `<div class="row"><div class="grow"><div class="t">${a.name}</div><div class="d">Open</div></div></div>`; continue; }
+        const ok = s.food >= a.cost && s.n >= a.ants;
+        h += `<div class="row"><div class="grow"><div class="t">${a.name}</div><div class="d">${areaDesc(k)} Needs ${a.ants} ants${a.cost > s.storeCap ? ` and a store of ${fmt(a.cost)}` : ''}.</div></div><button class="btn" data-area="${k}" ${ok ? '' : 'disabled'}>${fmt(a.cost)}</button></div>`;
+      }
+      h += `<h3>Colony upgrades</h3>`;
+      for (const u of A.UPGRADES) {
+        const lvl = s.up[u.id], max = lvl >= u.max, c = A.upCost(u, lvl);
+        h += `<div class="row"><div class="grow"><div class="t">${u.name}<span class="lvl">${lvl}/${u.max}</span></div><div class="d">${u.desc}</div></div><button class="btn" data-up="${u.id}" ${max || s.food < c ? 'disabled' : ''}>${max ? 'Max' : fmt(c)}</button></div>`;
+      }
+      const top = body.scrollTop; body.innerHTML = h; body.scrollTop = top;
+      body.querySelectorAll('[data-area]').forEach(b => b.onclick = () => { if (A.buyArea(s, +b.dataset.area)) { snd('good'); renderPanel(true); } });
+      body.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { if (A.buyUpgrade(s, b.dataset.up)) { snd('good'); renderPanel(true); } });
+    } else if (panel === 'goals') {
+      const sig = 'g' + s.goal + Object.keys(s.ach).length;
+      if (!force && sig === lastPanelSig) return; lastPanelSig = sig;
+      $('sheetTitle').textContent = 'Goals';
+      const g = A.GOALS[s.goal], [a, b] = g.prog(s);
+      let h = `<div class="row"><div class="grow"><div class="t">Goal ${Math.min(s.goal + 1, A.GOALS.length - 1)} of ${A.GOALS.length - 1}</div><div class="d">${g.text}</div></div><b>${fmt(Math.min(a, b))}/${fmt(b)}</b></div>`;
+      const got = A.ACH.filter(x => s.ach[x.id]).length;
+      h += `<h3>Achievements ${got}/${A.ACH.length}</h3><div class="ach">`;
+      for (const x of A.ACH) h += `<div class="${s.ach[x.id] != null ? 'got' : ''}"><b>${x.name}</b><small>${x.desc}</small></div>`;
+      h += `</div><h3>Record</h3><div class="stats">${[['Most ants', fmt(s.stats.peak)], ['Food hauled', fmt(s.stats.delivered)], ['Winters', s.stats.winters], ['Spiders', s.stats.spiders], ['Raids beaten', s.stats.raidsBeaten], ['Play time', fmtTime(s.time)]].map(([a, b]) => `<div class="stat"><small>${a}</small><b>${b}</b></div>`).join('')}</div>`;
+      body.innerHTML = h;
+    } else if (panel === 'menu') {
+      if (!force) return;
+      $('sheetTitle').textContent = 'Ant Colony';
+      body.innerHTML = `
+        <h3>How to play</h3>
+        <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
+        <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
+        <p class="help">Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the meadow: store food in autumn. Spiders hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
+        <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
+        <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
+        <h3>Save</h3>
+        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Reset</button></div>
+        <p class="help small">All rights reserved; source is public to read.</p>`;
+      $('bReset').onclick = () => { if (confirm('Erase this colony and start over?')) { localStorage.removeItem(KEY + 'save'); s = A.create(); drawTerrain(); fitStart(); save(); closeSheet(); } };
+    }
+  }
+  function areaDesc(k) { return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
+  function updMix() {
+    const tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
+    document.querySelectorAll('.mix label').forEach(l => { const r = +l.querySelector('input').dataset.r; l.querySelector('.pct').textContent = Math.round(s.mix[r] / tot * 100) + '%'; });
+  }
+
+  let lastGoal = -1;
+  function updHud() {
+    $('vFood').textContent = fmt(s.food); $('vCap').textContent = '/' + fmt(s.storeCap);
+    $('cFood').classList.toggle('full', s.food >= s.storeCap - 1);
+    $('cFood').classList.toggle('bad', s.food < 3 && s.n > 4);
+    $('vAnts').textContent = fmt(s.n); $('vHouse').textContent = '/' + fmt(s.housing);
+    $('cAnts').classList.toggle('full', s.n + s.brood.length >= s.housing);
+    $('vBrood').textContent = s.brood.length; $('vBcap').textContent = '/' + s.broodCap;
+    $('vSeason').textContent = (s.rain ? '☂ ' : '') + A.SEASONS[s.season]; $('vYear').textContent = 'Y' + s.year;
+    $('vSeasonBar').style.width = ((s.time % A.SEASON_LEN) / A.SEASON_LEN * 100) + '%';
+    const g = A.GOALS[s.goal], [a, b] = g.prog(s);
+    if (lastGoal !== s.goal) { $('goalText').textContent = g.text; lastGoal = s.goal; }
+    $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
+    if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
+  }
+  function drainEvents() {
+    for (const e of s.events) {
+      switch (e.type) {
+        case 'dig': snd('dig'); break;
+        case 'food': snd('food'); break;
+        case 'spider': case 'raid': case 'raidWarn': toast(e.msg, 'warn'); snd('alarm'); break;
+        case 'rain': toast(e.msg, 'warn'); snd('rain'); break;
+        case 'starve': case 'flood': case 'raidFail': toast(e.msg, 'warn'); break;
+        case 'ach': toast('🏆 ' + e.msg, 'good'); snd('good'); $('goalDot').classList.remove('hidden'); break;
+        case 'goal': toast('✓ ' + e.msg, 'good'); snd('good'); break;
+        case 'conquer': case 'area': case 'kill': case 'raidEnd': toast(e.msg, 'good'); snd('good'); break;
+        default: if (e.msg) toast(e.msg);
+      }
+    }
+    s.events.length = 0;
+    if (s.changed.length) { for (const c of s.changed) redrawAround(c); s.changed.length = 0; }
+  }
+
+  // ---------- pause / speed ----------
+  function setPaused(p) { paused = p; $('pauseOv').classList.toggle('hidden', !p); $('bPause').innerHTML = p ? '<svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>'; if (p) save(); }
+  function cycleSpeed() { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $('bSpeed').textContent = speed + '×'; }
+  $('bPause').onclick = () => setPaused(!paused);
+  $('bResume').onclick = () => setPaused(false);
+  $('bMute').onclick = () => { audioInit(); setMute(!muted); };
+  $('bSpeed').onclick = cycleSpeed;
+  $('bMenu').onclick = () => openPanel('menu');
+
+  // ---------- save ----------
+  function save() { if (!s) return; try { localStorage.setItem(KEY + 'save', JSON.stringify(A.serialize(s))); } catch (e) { /* storage full or blocked */ } }
+  function load() {
+    try { const raw = localStorage.getItem(KEY + 'save'); if (!raw) return null; const d = JSON.parse(raw); const st = A.deserialize(d); st._savedAt = d.savedAt; return st; } catch (e) { console.warn('save load failed', e); return null; }
+  }
+  function applyOffline(secs) {
+    const r = A.offline(s, secs);
+    if (!r) return;
+    drainEvents();
+    const sheet = $('sheetBody');
+    panel = 'away'; $('sheet').classList.remove('hidden'); $('sheetTitle').textContent = 'While you were away';
+    sheet.innerHTML = `<p class="help">Your colony kept working for ${fmtTime(r.secs)}${r.capped ? ' (the most it can do alone is 8 hours)' : ''}, at half speed.</p>
+      <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>+${fmt(r.ants)}</b></div></div>
+      <p style="text-align:center;margin-top:14px"><button class="btn" id="bAway">Back to the nest</button></p>`;
+    $('bAway').onclick = closeSheet;
+  }
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (!s) return;
+    if (document.hidden) { hiddenAt = Date.now(); save(); }
+    else if (hiddenAt && running) { const gap = (Date.now() - hiddenAt) / 1000; hiddenAt = 0; if (gap > 60) applyOffline(gap); last = performance.now(); }
+  });
+  window.addEventListener('pagehide', save);
+
+  // ---------- loop ----------
+  let last = performance.now(), acc = 0, hudT = 0, saveT = 0;
+  function loop(now) {
+    requestAnimationFrame(loop);
+    let dt = Math.min(0.25, (now - last) / 1000); last = now;
+    if (running && !paused) {
+      acc += dt * speed;
+      let steps = 0;
+      while (acc >= A.DT && steps < 12) { A.step(s); acc -= A.DT; steps++; }
+      if (steps >= 12) acc = 0;
+      drainEvents();
+    }
+    render(paused ? 1 : Math.min(1, acc / A.DT));
+    hudT += dt; saveT += dt;
+    if (hudT > 0.25) { hudT = 0; updHud(); renderPanel(false); }
+    if (saveT > 10 && running) { saveT = 0; save(); }
+  }
+
+  // ---------- boot ----------
+  resize(); window.addEventListener('resize', resize);
+  setMute(muted);
+  s = load();
+  const fresh = !s;
+  if (!s) s = A.create();
+  drawTerrain(); fitStart();
+  $('startNote').textContent = fresh ? 'Tip: watch the gold trails form between food and the nest.' : `Year ${s.year} colony · ${fmt(s.n)} ants`;
+  $('bPlay').textContent = fresh ? 'Play' : 'Continue';
+  $('bPlay').onclick = () => {
+    audioInit(); $('start').classList.add('hidden'); running = true; last = performance.now();
+    if (!fresh && s._savedAt) applyOffline((Date.now() - s._savedAt) / 1000);
+    hint('Drag to look around. Pinch or scroll to zoom.');
+    save();
+  };
+  requestAnimationFrame(loop);
+  window.__ant = { get s() { return s; }, A, cam, save, setTool, openPanel, applyOffline, setPaused, get speed() { return speed; } };
+})();

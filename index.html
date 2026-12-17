@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#140a09">
+<title>Ant Colony</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="cv"></canvas>
+
+  <header id="top">
+    <div class="chips">
+      <div class="chip" id="cFood" title="Food in store / store size"><i class="ic food"></i><b id="vFood">0</b><small id="vCap">/0</small></div>
+      <div class="chip" id="cAnts" title="Ants / housing"><i class="ic ant"></i><b id="vAnts">0</b><small id="vHouse">/0</small></div>
+      <div class="chip" id="cBrood" title="Brood / nursery room"><i class="ic egg"></i><b id="vBrood">0</b><small id="vBcap">/0</small></div>
+      <div class="chip season" id="cSeason" title="Season"><span id="vSeason">Spring</span><small id="vYear">Y1</small><span class="bar"><span id="vSeasonBar"></span></span></div>
+    </div>
+    <div class="btns">
+      <button class="ib" id="bSpeed" title="Speed (S)">1×</button>
+      <button class="ib" id="bPause" title="Pause (Space)" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg></button>
+      <button class="ib" id="bMute" title="Sound (M)" aria-label="Mute"><svg viewBox="0 0 24 24"><path id="muteIcon" d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+      <button class="ib" id="bMenu" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+
+  <div id="goal"><span id="goalText"></span><span class="gbar"><span id="goalBar"></span></span></div>
+  <div id="toasts"></div>
+  <div id="hint"></div>
+
+  <div id="chamberPick" class="pop hidden">
+    <button data-z="2"><i class="sw z2"></i>Nursery<small>more brood</small></button>
+    <button data-z="3"><i class="sw z3"></i>Food Store<small>+40 storage</small></button>
+    <button data-z="4"><i class="sw z4"></i>Fungus Garden<small>leaves → food</small></button>
+  </div>
+
+  <nav id="tools">
+    <button data-tool="look" class="on"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg><span>Look</span></button>
+    <button data-tool="dig"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-2 2-6-6zM12 8L4 16v4h4l8-8"/></svg><span>Tunnel</span></button>
+    <button data-tool="chamber"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="5"/><path d="M12 7V3"/></svg><span>Chamber</span></button>
+    <button data-tool="erase"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 6 6-4 4H9zM9 18h11"/></svg><span>Undo</span></button>
+    <button data-panel="colony"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="15" rx="5" ry="6"/><circle cx="12" cy="6" r="3"/></svg><span>Colony</span></button>
+    <button data-panel="shop"><svg viewBox="0 0 24 24"><path d="M4 8h16l-1.5 11h-13zM9 8V6a3 3 0 0 1 6 0v2"/></svg><span>Shop</span></button>
+    <button data-panel="goals"><svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 0 1-10 0zM12 13v4M8 20h8M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg><span>Goals</span><i class="dot hidden" id="goalDot"></i></button>
+  </nav>
+
+  <div id="sheet" class="hidden">
+    <div class="sheet-card">
+      <div class="sheet-head"><h2 id="sheetTitle"></h2><button class="ib" id="sheetClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <div id="pauseOv" class="hidden"><div>Paused</div><button id="bResume" class="big">Resume</button></div>
+
+  <div id="start">
+    <div class="start-card">
+      <div class="logo"><svg viewBox="0 0 120 70"><g fill="#e2553f"><ellipse cx="38" cy="40" rx="17" ry="12"/><ellipse cx="62" cy="38" rx="9" ry="8"/><circle cx="80" cy="34" r="8"/></g><g stroke="#e2553f" stroke-width="3" fill="none" stroke-linecap="round"><path d="M55 44l-8 16M62 46l2 17M68 44l12 14M55 32l-10-14M63 31l3-17M68 33l12-12M84 27l8-12M86 30l14-6"/></g></svg></div>
+      <h1>Ant Colony</h1>
+      <p>Dig the nest. Grow the colony. Watch the trails.</p>
+      <button id="bPlay" class="big">Play</button>
+      <p class="small" id="startNote"></p>
+    </div>
+  </div>
+</div>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
