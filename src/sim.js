@@ -158,6 +158,7 @@
     s.year = 1;
     s.nextSpider = SEASON_LEN * 1.1; // first spider in early summer
     s.nextRaid = SEASON_LEN * 2.2;   // first raid in autumn of year one
+    s.rival.hp = s.rival.mhp = Math.round(5000 * (biome(s).rivalHp || 1));
     recompute(s);
     for (let i = 0; i < 9; i++) spawnAnt(s, R_W);
     for (let i = 0; i < 2; i++) spawnAnt(s, R_SC);
@@ -880,7 +881,7 @@
       const defenders = s.enemies.filter(e => e.k === 2).length;
       if (s.rival.defT > 1.0 && defenders < 10 + s.year * 3) {
         s.rival.defT = 0;
-        s.enemies.push({ k: 2, x: MOUND.x + (s.rand() - 0.5) * 2, y: MOUND.y + (s.rand() - 0.5) * 2, hp: 8 + 2 * year, mhp: 8 + 2 * year, a: 0, cd: 0 });
+        s.enemies.push({ k: 2, x: MOUND.x + (s.rand() - 0.5) * 2, y: MOUND.y + (s.rand() - 0.5) * 2, hp: (8 + 2 * year) * (biome(s).rivalHp ? 1.25 : 1), mhp: (8 + 2 * year) * (biome(s).rivalHp ? 1.25 : 1), a: 0, cd: 0 });
       }
       s.attackT = (s.attackT || 0) + DT;
       let wave = 0; for (let i = 0; i < s.n; i++) if (s.cv[i] === -1) wave++;
@@ -1405,17 +1406,29 @@
     // workers finish planned digging (half speed, a few diggers)
     const workers = s.roleCount ? s.roleCount[R_W] : s.n;
     let digs = Math.floor(t * 0.5 * Math.min(8, 2 + workers * 0.3) / 2.5 * (biome(s).dig || 1));
-    while (digs > 0 && s.frontier) {
-      let done = 0;
-      for (let i = (SURF + 1) * W; i < N && digs > 0; i++) {
-        if (!s.markOK[i] || !s.mark[i] || !diggable(s, i)) continue;
-        const x = i % W;
-        if (!((x > 0 && s.cell[i - 1] === TUN) || (x < W - 1 && s.cell[i + 1] === TUN) || s.cell[i - W] === TUN || (i + W < N && s.cell[i + W] === TUN))) continue;
-        s.cell[i] = TUN; s.mark[i] = 0; s.dig[i] = 0; s.changed.push(i); s.stats.dug++; digs--; done++;
+    const digPlans = () => {
+      while (digs > 0 && s.frontier) {
+        let done = 0;
+        for (let i = (SURF + 1) * W; i < N && digs > 0; i++) {
+          if (!s.markOK[i] || !s.mark[i] || !diggable(s, i)) continue;
+          const x = i % W;
+          if (!((x > 0 && s.cell[i - 1] === TUN) || (x < W - 1 && s.cell[i + 1] === TUN) || s.cell[i - W] === TUN || (i + W < N && s.cell[i + W] === TUN))) continue;
+          s.cell[i] = TUN; s.mark[i] = 0; s.dig[i] = 0; s.changed.push(i); s.stats.dug++; digs--; done++;
+        }
+        recompute(s);
+        if (!done) break;
       }
-      recompute(s);
-      if (!done) break;
-    }
+    };
+    digPlans();
+    // with nothing left to dig and the nest (or the stores) full, the workers dig a Food Store of their own
+    let selfDug = 0, selfLeft = Math.min(3, Math.floor(t / 1800));
+    const selfDig = (food) => {
+      if (selfLeft <= 0 || digs <= 0 || s.frontier || s.n < 12) return;
+      if (s.n + s.brood.length < s.housing - 4 && food < s.storeCap * 0.8) return;
+      selfLeft--;
+      if (!autoChamber(s)) { selfLeft = 0; return; }
+      recompute(s); const before = s.stats.dug; digPlans(); selfDug += s.stats.dug - before;
+    };
     const rc = s.roleCount = [0, 0, 0]; for (let i = 0; i < s.n; i++) rc[s.role[i]]++;
     const mole = moleOffline(s);
     if (mole) { rc.fill(0); for (let i = 0; i < s.n; i++) rc[s.role[i]]++; }
@@ -1436,6 +1449,7 @@
     const slices = 60, dt = t / slices, tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
     let made = 0, layAcc = 0;
     for (let k = 0; k < slices; k++) {
+      if (k % 10 === 0) selfDig(food);
       const inc = income * (1 + made / Math.max(1, startN) * 0.5);
       food += (inc - upk()) * dt;
       layAcc += dt / (4.5 / (1 + 0.25 * s.up.vigor)) * 0.5 * (biome(s).lay || 1);
@@ -1450,7 +1464,25 @@
     s.food = food; s.stats.born += made;
     s.waterVol = 0;
     unlock(s, 'away');
-    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, dug: s.stats.dug - startDug, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1, mole, filled };
+    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, dug: s.stats.dug - startDug, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1, mole, filled, selfDug };
+  }
+  // a 9-3 Food Store shape where every cell is open soil, touching a tunnel, as close to the queen as possible
+  function autoChamber(s) {
+    let best = -1, bd = 1e9;
+    for (let cy = SURF + 3; cy < H - 2; cy++) for (let cx = 5; cx < W - 5; cx++) {
+      if (!areaOpen(s, cx)) continue;
+      let ok = true, link = 1e9;
+      shapeChamber(cy, cx, (x, y) => {
+        if (!ok) return; const i = y * W + x;
+        if (!diggable(s, i) || s.mark[i] || s.zone[i] || s.run[i]) { ok = false; return; }
+        for (const j of [i - 1, i + 1, i - W, i + W]) if (s.cell[j] === TUN && s.dQueen[j] >= 0 && s.dQueen[j] < link) link = s.dQueen[j];
+      });
+      if (!ok || link >= 1e9) continue;
+      const d = link + Math.abs(cy - (SURF + 12)) * 0.5;
+      if (d < bd) { bd = d; best = cy * W + cx; }
+    }
+    if (best < 0) return false;
+    return placeChamber(s, best % W, best / W | 0, Z_STORE) > 0;
   }
   function pickRole(s, tot) {
     const all = s.roleCount[0] + s.roleCount[1] + s.roleCount[2] + 1;

@@ -1,0 +1,24 @@
+// v1.12 check: a young colony with no plans, away 3 h, digs its own Food Stores; the away sheet says so. Muted.
+import { createRequire } from 'module';
+const require = createRequire('C:/Users/Owner/Desktop/Zach Shirley/02 Projects/Amnesia Chess/package.json');
+const { chromium } = require('playwright');
+const SP = 'C:/Users/Owner/AppData/Local/Temp/claude/s/731640011789/scratchpad';
+const URL = process.env.URL || 'http://127.0.0.1:5877/';
+const browser = await chromium.launch({ args: ['--mute-audio'] });
+const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(URL);
+const sv = await page.evaluate(() => { const A = window.AntSim; const s = A.create(5, 'meadow'); for (let i = 0; i < 3 * 60 * 30; i++) A.step(s); const d = A.serialize(s); return JSON.stringify(d); });
+const d = JSON.parse(sv); d.savedAt = Date.now() - 3 * 3600e3; if (d.saved) d.saved = d.savedAt;
+await page.evaluate(sv => { window.__antNoSave = 1; localStorage.clear(); localStorage.setItem('ant-colony:save', sv); }, JSON.stringify(d));
+await page.reload(); await page.evaluate(() => { window.__antNoSave = 1; });
+if (await page.isVisible('#bPlay')) await page.tap('#bPlay');
+await page.waitForTimeout(1500);
+const txt = await page.evaluate(() => document.querySelector('.sheet, #sheet')?.innerText || document.body.innerText.slice(0, 600));
+await page.screenshot({ path: `${SP}/selfdig-away.png` });
+await page.evaluate(() => document.getElementById('bAway')?.click());
+const st = await page.evaluate(() => { const s = __ant.s; return { n: s.n, food: Math.round(s.food), cap: s.storeCap, housing: s.housing, store: s.zoneDug[3] }; });
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${SP}/selfdig-nest.png` });
+console.log(JSON.stringify({ selfDugLine: /on their own/.test(txt), st, errs }), '\n', txt.slice(0, 500));
+await browser.close();

@@ -1070,6 +1070,7 @@
     sheet.innerHTML = `<p class="help">Your colony kept working for ${fmtTime(r.secs)}${r.capped ? ' (the most it can do alone is 8 hours)' : ''}, at half speed.</p>
       <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>${r.ants >= 0 ? '+' : '−'}${fmt(Math.abs(r.ants))}</b></div><div class="stat"><small>Cells dug</small><b>+${fmt(r.dug)}</b></div></div>
       ${r.mole ? `<p class="help">${r.mole.out === 'killed' ? `A ${r.mole.name} broke in and your soldiers killed it (+${fmt(r.mole.gain)} food).` : r.mole.out === 'fled' ? `A ${r.mole.name} broke in; your soldiers drove it off.` : `A ${r.mole.name} broke in and had its fill before it left.`}${r.mole.food || r.mole.brood ? ` It ate ${fmt(r.mole.food)} food${r.mole.brood ? ` and ${r.mole.brood} brood` : ''}.` : ''}</p>` : ''}
+      ${r.selfDug ? `<p class="help">With no plans left and the nest full, your workers dug ${Math.round(r.selfDug / 23) > 1 ? Math.round(r.selfDug / 23) + ' Food Stores' : 'a Food Store'} by the queen on their own.</p>` : ''}
       ${r.filled ? `<p class="help">${r.filled} cells of old burrower runs settled back into soil.</p>` : ''}
       ${r.storeFull ? '<p class="help">Your stores filled up. Dig more Food Stores to keep more while you are away.</p>' : ''}
       ${r.housingFull ? '<p class="help">The nest is full. Dig chambers so the queen has room for more ants.</p>' : ''}
