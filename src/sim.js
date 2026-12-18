@@ -34,13 +34,13 @@
       ],
     },
     desert: {
-      name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', burrower: 'golden mole', hunterHp: 1.35, heat: 0.78, stones: 44, rocks: 46,
+      name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', burrower: 'golden mole', hunterHp: 1.35, heat: 0.7, upk: 1.2, lay: 0.75, dig: 0.75, stones: 44, rocks: 46, spread: true,
       areas: [
-        { name: 'Home Dune', food: { seed: 4, leaf: 1, protein: 0.6 } },
-        { name: 'Cactus Patch', food: { berry: 3, seed: 2 } },
-        { name: 'Dry Wash', food: { seed: 3, protein: 1.5, leaf: 1 } },
-        { name: 'Old Camp', food: { crumb: 4, berry: 1 } },
-        { name: 'Rival Hill', food: { seed: 3, protein: 1 } },
+        { name: 'Home Dune', food: { seed: 4, leaf: 2, protein: 0.2 } },
+        { name: 'Cactus Patch', food: { seed: 3, leaf: 2, berry: 1 } },
+        { name: 'Dry Wash', food: { seed: 3, leaf: 2, protein: 0.6 } },
+        { name: 'Old Camp', food: { crumb: 3, seed: 2 } },
+        { name: 'Rival Hill', food: { seed: 3, protein: 0.5 } },
       ],
     },
   };
@@ -203,6 +203,11 @@
       const cx = r() * W, cy = 2 + r() * (SURF - 6), rx = 1.5 + r() * 1.3, ry = rx * (0.75 + r() * 0.4);
       if (Math.abs(cx - ENTRANCE_X) < 10 && cy > SURF - 15) continue;
       if (Math.abs(cx - MOUND.x) < 4 && Math.abs(cy - MOUND.y) < 4) continue;
+      if (B.spread) { // keep a gap so stones never merge into walls
+        let hit = false;
+        for (let y = Math.floor(cy - ry - 2); y <= cy + ry + 2 && !hit; y++) for (let x = Math.floor(cx - rx - 2); x <= cx + rx + 2; x++) if (x >= 0 && x < W && y >= 0 && y < SURF && cell[y * W + x] === STONE) { hit = true; break; }
+        if (hit) continue;
+      }
       for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
         if (x < 0 || x >= W || y < 0 || y >= SURF - 1) continue;
         if (((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1) cell[y * W + x] = STONE;
@@ -650,7 +655,7 @@
             if (t < 0) { s.dirty = true; break; }
             s.aa[i] = Math.atan2(((t / W) | 0) - ((ci / W) | 0), (t % W) - x) + (s.rand() - 0.5) * 0.8;
             const hard = s.cell[t] === CLAY ? 3.2 : 1.4;
-            s.dig[t] += DT * (1 + 0.12 * s.up.legs);
+            s.dig[t] += DT * (1 + 0.12 * s.up.legs) * (biome(s).dig || 1);
             if (s.dig[t] >= hard) {
               s.cell[t] = TUN; s.mark[t] = 0; s.dig[t] = 0; s.dirty = true; s.stats.dug++;
               s.changed.push(t); s.events.push({ type: 'dig' });
@@ -734,7 +739,7 @@
       }
     }
     if (s.season === 3 || qFlood) return;
-    s.layT += DT * (1 + 0.25 * s.up.vigor);
+    s.layT += DT * (1 + 0.25 * s.up.vigor) * (biome(s).lay || 1);
     if (s.layT < 4.5) return;
     if (s.brood.length >= s.broodCap || s.n + s.brood.length >= s.housing) return;
     // pick role by deficit against the mix
@@ -753,7 +758,7 @@
   }
 
   // a bigger colony spends more per ant: longer tunnels, more nurses, more waste
-  function overhead(s) { return 1 + s.n / 250; }
+  function overhead(s) { return (1 + s.n / 250) * (biome(s).upk || 1); }
   function economyStep(s) {
     // fungus garden
     if (s.zoneDug[Z_GARDEN] && s.mulch > 0) {
@@ -1399,7 +1404,7 @@
     if (s.dirty) recompute(s);
     // workers finish planned digging (half speed, a few diggers)
     const workers = s.roleCount ? s.roleCount[R_W] : s.n;
-    let digs = Math.floor(t * 0.5 * Math.min(8, 2 + workers * 0.3) / 2.5);
+    let digs = Math.floor(t * 0.5 * Math.min(8, 2 + workers * 0.3) / 2.5 * (biome(s).dig || 1));
     while (digs > 0 && s.frontier) {
       let done = 0;
       for (let i = (SURF + 1) * W; i < N && digs > 0; i++) {
@@ -1433,7 +1438,7 @@
     for (let k = 0; k < slices; k++) {
       const inc = income * (1 + made / Math.max(1, startN) * 0.5);
       food += (inc - upk()) * dt;
-      layAcc += dt / (4.5 / (1 + 0.25 * s.up.vigor)) * 0.5;
+      layAcc += dt / (4.5 / (1 + 0.25 * s.up.vigor)) * 0.5 * (biome(s).lay || 1);
       while (layAcc >= 1 && s.n + s.brood.length < s.housing) {
         const r = pickRole(s, tot);
         if (food < EGG_COST[r] + 10) break;
