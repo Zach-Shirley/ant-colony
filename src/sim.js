@@ -190,7 +190,7 @@
     const B = biome(s);
     for (let k = 0; k < B.rocks; k++) {
       const cx = Math.floor(r() * W), cy = SURF + 6 + Math.floor(r() * (H - SURF - 7)), rad = 0.8 + r() * 2.4;
-      if (Math.abs(cx - ENTRANCE_X) < 8 && cy < SURF + 14) continue;
+      if (Math.abs(cx - ENTRANCE_X) < 8 && cy < SURF + 14 || Math.abs(cx - ENTRANCE_X) < 6 && cy < SURF + 26) continue;
       for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad * 1.4); x <= cx + rad * 1.4; x++) {
         if (x < 0 || x >= W || y <= SURF || y >= H) continue;
         const dx = (x - cx) / 1.4, dy = y - cy;
@@ -219,6 +219,10 @@
     for (let y = SURF; y <= SURF + 6; y++) cell[y * W + ENTRANCE_X] = TUN;
     for (let y = SURF - 2; y < SURF; y++) for (let x = ENTRANCE_X - 2; x <= ENTRANCE_X + 2; x++) if (cell[y * W + x] === STONE) cell[y * W + x] = GRASS;
     shapeChamber(SURF + 8, ENTRANCE_X, (x, y) => { const i = y * W + x; cell[i] = TUN; s.zone[i] = Z_QUEEN; });
+    // starter drain: an empty shaft below the queen so the first rains pool there, not in new chambers
+    const drain = (x, y) => { const i = y * W + x; if (cell[i] === SOIL || cell[i] === CLAY) cell[i] = TUN; return cell[i] === TUN; };
+    let dy = SURF + 10; for (; dy <= SURF + 20; dy++) if (!drain(ENTRANCE_X, dy)) break;
+    for (let y = dy - 2; y < dy; y++) for (let x = ENTRANCE_X - 2; x <= ENTRANCE_X + 2; x++) if (x !== ENTRANCE_X) drain(x, y);
   }
 
   // fill concave corners of stone/rock clusters so they read as round blobs, not plus signs
@@ -1421,7 +1425,7 @@
   // offline progress: capped at 8 hours, half efficiency
   function offline(s, secs) {
     const cap = 8 * 3600; const t = Math.min(cap, Math.max(0, secs));
-    if (t < 30) return null;
+    if (!(t >= 30)) return null;
     const startFood = s.food, startN = s.n, startDug = s.stats.dug;
     if (s.dirty) recompute(s);
     // workers finish planned digging (half speed, a few diggers)

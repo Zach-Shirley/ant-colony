@@ -78,7 +78,7 @@ function decide() {
 function tm() { const t = s.time; return `${(t / 60).toFixed(1)}m`; }
 const total = HOURS * 3600 * 30;
 // AWAY=min:hours applies one offline absence at that minute of play (NOSELF=1 turns off self-dug stores)
-const [awayMin, awayH] = (process.env.AWAY || '').split(':').map(Number);
+const [awayMin, awayH] = process.env.AWAY ? process.env.AWAY.split(':').map(Number) : [-1, 0];
 if (process.env.NOSELF) s._noSelf = 1;
 if (process.env.SELFMAX) s._selfMax = +process.env.SELFMAX;
 for (let k = 0; k < total; k++) {
