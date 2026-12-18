@@ -22,9 +22,9 @@
   ];
   // second map: a desert. Same layout, different food, weather and hunter.
   const BIOMES = {
-    meadow: { name: 'Meadow', areas: null, rainGap: 1, rainInt: 1, rainDur: 1, leafFall: true, hunter: 'spider', hunterHp: 1, heat: 1, stones: 30, rocks: 34 },
+    meadow: { name: 'Meadow', areas: null, rainGap: 1, rainInt: 1, rainDur: 1, leafFall: true, hunter: 'spider', burrower: 'mole', hunterHp: 1, heat: 1, stones: 30, rocks: 34 },
     forest: {
-      name: 'Forest floor', rainGap: 0.75, rainInt: 0.72, rainDur: 1.25, leafFall: true, leafRate: 1.8, hunter: 'centipede', hunterHp: 1.15, heat: 1, stones: 18, rocks: 30, roots: 26, shade: 0.5,
+      name: 'Forest floor', rainGap: 0.75, rainInt: 0.72, rainDur: 1.25, leafFall: true, leafRate: 1.8, hunter: 'centipede', burrower: 'shrew', hunterHp: 1.15, heat: 1, stones: 18, rocks: 30, roots: 26, shade: 0.5,
       areas: [
         { name: 'Home Clearing', food: { seed: 3, leaf: 2, protein: 0.4 } },
         { name: 'Fern Hollow', food: { leaf: 4, berry: 1 } },
@@ -34,7 +34,7 @@
       ],
     },
     desert: {
-      name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', hunterHp: 1.35, heat: 0.78, stones: 44, rocks: 46,
+      name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', burrower: 'golden mole', hunterHp: 1.35, heat: 0.78, stones: 44, rocks: 46,
       areas: [
         { name: 'Home Dune', food: { seed: 4, leaf: 1, protein: 0.6 } },
         { name: 'Cactus Patch', food: { berry: 3, seed: 2 } },
@@ -97,6 +97,8 @@
     { id: 'flight', name: 'Nuptial Flight', desc: 'Send winged queens to found a daughter colony.' },
     { id: 'dynasty', name: 'Dynasty', desc: 'Found five daughter colonies.' },
     { id: 'pantry', name: 'Living Pantry', desc: 'Raise 10 honeypot ants.' },
+    { id: 'mole', name: 'Hold the Galleries', desc: 'Drive off or kill a burrower inside the nest.' },
+    { id: 'mole5', name: 'Burrow Breaker', desc: 'Kill five burrowers.' },
   ];
 
   const GOALS = [
@@ -131,7 +133,7 @@
       seed, biome: BIOMES[biomeId] ? biomeId : 'meadow', rand: mulberry(seed ^ 0x9e3779b9),
       cell: new Uint8Array(N), zone: new Uint8Array(N), mark: new Uint8Array(N), markOK: new Uint8Array(N), unconnected: 0, dig: new Float32Array(N),
       pf: new Float32Array(NS), ph: new Float32Array(NS), water: new Uint8Array(N),
-      dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N),
+      dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N), dMole: new Int16Array(N),
       // ants
       n: 0,
       ax: new Float32Array(MAXA), ay: new Float32Array(MAXA), apx: new Float32Array(MAXA), apy: new Float32Array(MAXA), aa: new Float32Array(MAXA),
@@ -148,7 +150,7 @@
       zoneDug: [0, 0, 0, 0, 0], tunnels: 0, chamberCells: 0, housing: 0, storeCap: 0, broodCap: 0, markedCount: 0, frontier: false,
       entrances: [], dirty: true, changed: [],
       stats: { delivered: 0, dug: 0, fungus: 0, spiders: 0, winters: 0, raidsBeaten: 0, peak: 0, born: 0, died: 0, years: 0, swarms: 0, armyKills: 0 },
-      swarm: null, swarmNext: 0, swarmCount: 0, sealed: false, daughters: 0, honeypots: 0,
+      swarm: null, swarmNext: 0, swarmCount: 0, moleNext: 0, mole: null, sealed: false, daughters: 0, honeypots: 0,
       ach: {}, goal: 0, events: [], incomeEMA: 0, incomeAcc: 0, secAcc: 0, season: 0, lastSeason: 0, rainFloodedChamber: false,
     };
     for (const u of UPGRADES) s.up[u.id] = 0;
@@ -538,7 +540,8 @@
     for (let i = 0; i < s.n; i++) { cnt[s.st[i]]++; rc[s.role[i]]++; if (s.st[i] === S_DIG) diggers++; if (s.st[i] !== S_IDLE && s.st[i] !== S_DIG && s.st[i] !== S_CARRYIN) out[s.role[i]]++; }
     s.roleCount = rc; s.diggers = diggers; s.outCount = out;
     const forage = canForage(s);
-    const surfaceThreat = !s.sealed && s.enemies.some(e => e.k !== 2);
+    const surfaceThreat = !s.sealed && s.enemies.some(e => e.k !== 2 && e.k !== 4);
+    const moleIn = s.mole && s.mole.reach;
     const maxDig = s.frontier ? Math.min(s.markedCount, 2 + Math.floor(rc[R_W] * 0.3)) : 0;
 
     for (let i = 0; i < s.n; i++) {
@@ -553,6 +556,7 @@
       const role = s.role[i];
       switch (s.st[i]) {
         case S_IDLE: {
+          if (moleIn && role === R_S && s.dMole[(s.ay[i] | 0) * W + (s.ax[i] | 0)] >= 0) { followField(s, i, s.dMole, spd * (role === R_S ? 1.15 : 0.9)); break; }
           wanderUnder(s, i, spd);
           if (s.at[i] > 1.2 && s.rand() < 0.05) {
             s.at[i] = 0;
@@ -563,7 +567,7 @@
             } else if (role === R_SC) {
               if (forage) { s.st[i] = S_OUT; out[R_SC]++; }
             } else if (role === R_S) {
-              const patrol = forage && out[R_S] < rc[R_S] * 0.25;
+              const patrol = forage && !s.mole && out[R_S] < rc[R_S] * 0.25;
               if ((surfaceThreat && out[R_S] < rc[R_S]) || patrol) { s.st[i] = S_OUT; out[R_S]++; }
             }
           }
@@ -657,7 +661,8 @@
         case S_GUARD: {
           // soldiers chase enemies, or patrol near the entrance
           let best = null, bd = 1e9;
-          for (const en of s.enemies) { if (en.k === 2) continue; const d = Math.hypot(en.x - s.ax[i], en.y - s.ay[i]); if (d < bd) { bd = d; best = en; } }
+          for (const en of s.enemies) { if (en.k === 2 || en.k === 4) continue; const d = Math.hypot(en.x - s.ax[i], en.y - s.ay[i]); if (d < bd) { bd = d; best = en; } }
+          if (!best && s.mole) { s.st[i] = S_HOME; break; }
           if (best && bd < 40) {
             if (bd > 0.6) { headToward(s, i, best.x, best.y, 0.4); stepSurface(s, i, spd * 1.1, true); }
           } else {
@@ -882,8 +887,10 @@
       s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 2 * DT);
     }
     const armor = 1 + 0.3 * s.up.armor;
+    moleStep(s);
     for (let k = s.enemies.length - 1; k >= 0; k--) {
       const e = s.enemies[k];
+      if (e.k === 4) continue;
       if (e.wait > 0) { e.wait -= DT; continue; }
       // damage from ants nearby
       let dmg = 0, target = -1, td = 9;
@@ -906,6 +913,115 @@
       else defenderStep(s, e, target, td);
       if (e.gone) { s.enemies.splice(k, 1); if (e.k === 1 && s.raidActive) { s.raidActive.left--; checkRaidEnd(s); } }
     }
+  }
+  // ---------- burrowers: a mole digs in from the side and eats its way through the nest ----------
+  function moleStep(s) {
+    const B = biome(s), name = B.burrower || 'mole';
+    if (!s.mole) {
+      if (!s.moleNext) s.moleNext = SEASON_LEN * 5 + s.rand() * SEASON_LEN;
+      if (s.time < s.moleNext || s.n < 200 || (s.rival.alive && s.year < 6) || (s.season !== 1 && s.season !== 2)) return;
+      const dir = s.rand() < 0.5 ? 1 : -1, y = SURF + 8 + Math.floor(s.rand() * (H - SURF - 16));
+      const hp = 400 * (1 + 0.5 * Math.max(0, s.year - 2));
+      const e = { k: 4, x: dir > 0 ? 0.5 : W - 0.5, y: y + 0.5, cx: dir > 0 ? 0 : W - 1, cy: y, prev: -1, prog: 0, hp, mhp: hp, a: dir > 0 ? 0 : Math.PI, cd: 0, inside: 0, leave: false, dir, tgt: -1, dug: 0 };
+      s.mole = e; s.enemies.push(e);
+      if (s.cell[y * W + e.cx] === ROCK) s.cell[y * W + e.cx] = SOIL;
+      if (s.cell[y * W + e.cx] !== TUN) { s.cell[y * W + e.cx] = TUN; s.zone[y * W + e.cx] = 0; s.changed.push(y * W + e.cx); s.dirty = true; }
+      s.events.push({ type: 'raidWarn', msg: `A ${name} is burrowing toward your nest from the ${dir > 0 ? 'west' : 'east'}! Soldiers fight it once it breaks in.` });
+      return;
+    }
+    const e = s.mole, ci = e.cy * W + e.cx;
+    // damage from ants in contact (underground)
+    // only about eight ants fit around it in a tunnel
+    let nS = 0, nO = 0, near = -1, nd = 9; const armor = 1 + 0.3 * s.up.armor;
+    for (let i = 0; i < s.n; i++) {
+      if (!s.under[i]) continue;
+      const dx = s.ax[i] - e.x, dy = s.ay[i] - e.y; if (dx > 1.4 || dx < -1.4 || dy > 1.4 || dy < -1.4) continue;
+      if (s.role[i] === R_S) nS++; else nO++;
+      const d = Math.abs(dx) + Math.abs(dy); if (d < nd) { nd = d; near = i; }
+    }
+    const bS = Math.min(8, nS), dmg = bS * 6 * armor + Math.min(8 - bS, nO);
+    e.hp -= dmg * DT;
+    if (e.hp <= 0) {
+      const gain = Math.round(40 + 10 * s.year);
+      s.food = Math.min(s.storeCap, s.food + gain);
+      s.stats.moleKills = (s.stats.moleKills || 0) + 1; if (!e.fled) s.stats.molesBeaten = (s.stats.molesBeaten || 0) + 1;
+      s.events.push({ type: 'kill', msg: `The ${name} is dead! Your ants feast on it: +${gain} food.` });
+      endMole(s); return;
+    }
+    if (!e.leave && (e.hp < e.mhp * 0.35 || e.inside > 45)) {
+      e.leave = true; e.tgt = -1;
+      if (e.hp < e.mhp * 0.35) { e.fled = true; s.stats.molesBeaten = (s.stats.molesBeaten || 0) + 1; s.events.push({ type: 'raidEnd', msg: `The ${name} flees, bitten all over!` }); }
+    }
+    // eat: ants, brood, stores
+    e.cd -= DT;
+    if (e.inside > 0 && !e.leave && e.cd <= 0) {
+      e.cd = 0.8; const z = s.zone[ci];
+      if (z === Z_NURS && s.brood.length) { s.brood.pop(); s.stats.moleAte = (s.stats.moleAte || 0) + 1; }
+      else if (z === Z_STORE && s.food > 0) { const b = Math.min(s.food, 10 + 1.5 * s.year); s.food -= b; s.stats.moleFood = (s.stats.moleFood || 0) + b; }
+      if (near >= 0 && nd < 1.6) { s.hp[near] -= 25; if (s.hp[near] <= 0) { killAnt(s, near); s.stats.moleAte = (s.stats.moleAte || 0) + 1; } }
+    }
+    // pick a target: a chamber cell, or the map edge when leaving
+    e.life = (e.life || 0) + DT;
+    if (e.life > 150 && !e.leave) { e.leave = true; e.tgt = -1; }
+    if (e.life > 240) { s.events.push({ type: 'raidEnd', msg: `The ${name} gave up and burrowed away.` }); endMole(s); return; }
+    if (e.leave && e.tgt < 0) {
+      // nearest open edge cell
+      let bt = -1, bd = 1e9;
+      for (let y = SURF + 2; y < H - 1; y++) for (const x of [0, W - 1]) { const j = y * W + x; if (s.cell[j] === ROCK) continue; const d = Math.abs(x - e.cx) + Math.abs(y - e.cy); if (d < bd) { bd = d; bt = j; } }
+      e.tgt = bt; e.path = null;
+    } else if (!e.leave && (e.tgt < 0 || e.tgt === ci)) {
+      const want = [Z_NURS, Z_STORE, Z_QUEEN][(s.rand() * 3) | 0], c = [];
+      for (let i = SURF * W; i < N; i++) if (s.cell[i] === TUN && s.zone[i] === want) c.push(i);
+      if (!c.length) for (let i = SURF * W; i < N; i++) if (s.cell[i] === TUN && s.zone[i] === Z_QUEEN) c.push(i);
+      e.tgt = c.length ? c[(s.rand() * c.length) | 0] : ENTRANCE_X + (SURF + 8) * W;
+      e.path = null;
+    }
+    if (!e.path || s.tick % 90 === 0) { e.path = e.path || new Int16Array(N); molePath(s, e.path, e.tgt); }
+    // move cell to cell; digging is slow, running along tunnels fast
+    const tx = e.tgt % W, ty = (e.tgt / W) | 0;
+    const cur = s.cell[ci], spd = (cur === TUN && e.inside > 0 ? 2.2 : 1.1) * (e.leave ? 1.3 : 1);
+    e.prog += spd * DT;
+    const fx = e.cx + 0.5, fy = e.cy + 0.5;
+    e.x += (fx - e.x) * 0.25; e.y += (fy - e.y) * 0.25;
+    if (e.prog >= (cur === CLAY ? 2.2 : 1)) {
+      e.prog = 0;
+      let best = -1, bs = 1e9;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = e.cx + dx, ny = e.cy + dy; if (nx < 0 || nx >= W || ny <= SURF || ny >= H - 1) continue;
+        const j = ny * W + nx; if (s.cell[j] === ROCK || j === e.prev || e.path[j] < 0) continue;
+        const sc = e.path[j] + (s.cell[j] === TUN ? -0.4 : 0) + s.rand() * 0.8;
+        if (sc < bs) { bs = sc; best = j; }
+      }
+      if (best < 0) best = e.prev >= 0 ? e.prev : ci;
+      e.prev = ci; e.cx = best % W; e.cy = (best / W) | 0;
+      e.a = Math.atan2(e.cy + 0.5 - e.y, e.cx + 0.5 - e.x);
+      if (s.cell[best] !== TUN) {
+        s.cell[best] = TUN; s.zone[best] = 0; s.mark[best] = 0; s.changed.push(best); s.dirty = true; e.dug++;
+      } else if (!e.reach && s.dEnt[best] >= 0) {
+        e.reach = true; s.dirty = true;
+        s.events.push({ type: 'raidWarn', msg: `The ${name} broke into the nest! Soldiers, to the galleries!` });
+      }
+      if (e.leave && (e.cx === 0 || e.cx === W - 1 || e.cy * W + e.cx === e.tgt)) { s.events.push({ type: 'raidEnd', msg: `The ${name} is gone. Its run stays in the soil.` }); endMole(s); return; }
+    }
+    if (e.reach) {
+      if (s.zone[e.cy * W + e.cx] || s.dEnt[e.cy * W + e.cx] >= 0) e.inside += DT;
+      if (s.tick % 10 === 0) { const mc = e.cy * W + e.cx; bfs(s, s.dMole, i => i === mc); }
+    }
+  }
+  const MQ = new Int32Array(N);
+  function molePath(s, out, tgt) {
+    out.fill(-1); out[tgt] = 0; let qh = 0, qt = 0; MQ[qt++] = tgt;
+    while (qh < qt) {
+      const i = MQ[qh++], d = out[i] + 1, x = i % W;
+      for (const j of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (j <= SURF * W + W || j >= N - W || out[j] >= 0 || s.cell[j] === ROCK) continue;
+        out[j] = d; MQ[qt++] = j;
+      }
+    }
+  }
+  function endMole(s) {
+    s.enemies = s.enemies.filter(x => x !== s.mole); s.mole = null; s.dMole.fill(-1);
+    s.moleNext = s.time + SEASON_LEN * 4 * (1.6 + 0.8 * s.rand());
   }
   function checkRaidEnd(s) {
     if (s.raidActive && s.raidActive.left <= 0) {
@@ -978,7 +1094,7 @@
   function conquer(s) {
     s.rival.alive = false; s.attack = false; s.unlocked[4] = true; s.dirty = true;
     for (let i = 0; i < s.n; i++) if (s.cv[i] === -1) s.cv[i] = 0;
-    s.enemies = s.enemies.filter(e => e.k === 0);
+    s.enemies = s.enemies.filter(e => e.k === 0 || e.k === 4);
     s.raidActive = null;
     s.swarmNext = s.time + SEASON_LEN * 1.5;
     s.food = Math.min(s.storeCap, s.food + 1500);
@@ -1010,6 +1126,8 @@
     if (s.daughters >= 1) unlock(s, 'flight');
     if (s.daughters >= 5) unlock(s, 'dynasty');
     if (s.honeypots >= 10) unlock(s, 'pantry');
+    if ((st.molesBeaten || 0) >= 1) unlock(s, 'mole');
+    if ((st.moleKills || 0) >= 5) unlock(s, 'mole5');
     if (st.winters >= 1) unlock(s, 'winter');
     if (st.winters >= 5) unlock(s, 'winter5');
     if (s.unlocked[1] && s.unlocked[2] && s.unlocked[3]) unlock(s, 'explorer');
@@ -1193,7 +1311,7 @@
       food: s.food, mulch: s.mulch, ants: rc, brood: s.brood.map(b => [b.r, Math.round(b.t)]),
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
-      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, biome: s.biome, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, daughters: s.daughters, honeypots: s.honeypots,
+      nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, biome: s.biome, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, moleNext: s.moleNext, daughters: s.daughters, honeypots: s.honeypots,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
@@ -1209,7 +1327,7 @@
     for (const k in (d.up || {})) if (k in s.up) s.up[k] = d.up[k];
     if (d.unlocked) for (let k = 0; k < s.unlocked.length; k++) s.unlocked[k] = !!d.unlocked[k];
     if (d.rival) { Object.assign(s.rival, d.rival); s.rival.mhp = Math.max(s.rival.mhp, 5000); }
-    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'swarmNext', 'swarmCount', 'daughters', 'honeypots', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
+    for (const k of ['nextRain', 'nextSpider', 'nextRaid', 'raidCount', 'swarmNext', 'swarmCount', 'moleNext', 'daughters', 'honeypots', 'goal', 'incomeEMA', 'goodEMA', 'waterVol', 'lastSeason']) if (d[k] != null) s[k] = d[k];
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
     s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;

@@ -575,6 +575,7 @@
   function drawEnemy(e) {
     if (e.wait > 0) return;
     const x = e.x * C, y = e.y * C;
+    if (e.k === 4) { drawMole(e, x, y); hpBar(x, y - 12, e.hp / e.mhp, 20); return; }
     if (e.k === 0 && desert()) { drawScorpion(e, x, y); hpBar(x, y - 11, e.hp / e.mhp, 16); }
     else if (e.k === 0 && forest()) { drawCentipede(e, x, y); hpBar(x, y - 13, e.hp / e.mhp, 16); }
     else if (e.k === 0) {
@@ -600,6 +601,32 @@
       drawAnt(x, y, e.a, '#141414', 1.1);
       if (e.carry) { ctx.fillStyle = '#e8c46a'; ctx.fillRect(x + Math.cos(e.a) * 3.8 - 1.2, y + Math.sin(e.a) * 3.8 - 1.2, 2.4, 2.4); }
     }
+  }
+  // burrower: mole (meadow), golden mole (desert), shrew (forest)
+  function drawMole(e, x, y) {
+    const t = performance.now() / 1000, D = desert(), F = forest();
+    const body = D ? '#c9a24a' : F ? '#6a4a32' : '#3a3438', hi = D ? '#e8c870' : F ? '#8a6a4a' : '#5a5258', pink = '#e8a0a0';
+    const L = F ? 7 : 8.5, R = F ? 3.6 : 5;
+    const dig = !e.reach || e.prog > 0;
+    // soil flicked up behind it
+    if (dig) { ctx.fillStyle = 'rgba(70,44,26,.8)'; for (let k = 0; k < 4; k++) { const ph = (t * 3 + k * 0.25) % 1; ctx.fillRect(x - Math.cos(e.a) * (L * 0.6 + ph * 6) + (hash(k, 1) - 0.5) * 6, y - Math.sin(e.a) * (L * 0.6 + ph * 6) - ph * 3 + (hash(k, 2) - 0.5) * 4, 1.4, 1.4); } }
+    ctx.save(); ctx.translate(x, y); ctx.rotate(e.a);
+    const sw = Math.sin(t * 14) * (dig ? 1 : 0.4);
+    // digging paws
+    ctx.fillStyle = pink;
+    for (const sd of [-1, 1]) { ctx.beginPath(); ctx.ellipse(L * 0.45 + sw * sd, sd * (R + 0.8), 2.2, 1.4, sd * 0.5, 0, 7); ctx.fill(); }
+    // body
+    ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(0, 0, L, R, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = hi; ctx.beginPath(); ctx.ellipse(-L * 0.15, -R * 0.35, L * 0.6, R * 0.35, 0, 0, 7); ctx.fill();
+    // snout
+    ctx.fillStyle = pink; ctx.beginPath(); ctx.ellipse(L + (F ? 2 : 0.8), 0, F ? 3 : 2, F ? 1.1 : 1.5, 0, 0, 7); ctx.fill();
+    if (F) { ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(L * 0.55, -1.6, 0.6, 0, 7); ctx.arc(L * 0.55, 1.6, 0.6, 0, 7); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(255,240,230,.5)'; ctx.lineWidth = 0.3; ctx.beginPath();
+    for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { ctx.moveTo(L + 0.5, sd * 0.5); ctx.lineTo(L + 3.5, sd * (1 + k * 1.1)); }
+    ctx.stroke();
+    // tail
+    ctx.strokeStyle = pink; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(-L, 0); ctx.lineTo(-L - 3, Math.sin(t * 6) * 0.8); ctx.stroke();
+    ctx.restore();
   }
   function drawCentipede(e, x, y) {
     // body segments trail behind along a remembered path
@@ -951,7 +978,7 @@
         <h3>How to play</h3>
         <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
         <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
-        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
+        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Once the rival hill falls (or from year 6), ${desert() ? 'golden moles' : forest() ? 'shrews' : 'moles'} may burrow in from the sides: they eat ants, brood and stores until your soldiers drive them off. Rock blocks them. Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
         <h3>Save</h3>

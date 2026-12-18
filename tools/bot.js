@@ -80,12 +80,13 @@ for (let k = 0; k < total; k++) {
   A.step(s);
   if (k % 150 === 0) decide();
   if (k % 30 === 0) {
-    for (const e of s.events) if (['goal', 'ach', 'conquer', 'raidEnd', 'raidFail', 'swarmEnd', 'swarm', 'flight'].includes(e.type)) log.push(`${tm()} ${e.msg}${e.type === 'goal' ? ' -> ' + A.GOALS[s.goal].text.slice(0, 40) : ''}`);
+    for (const e of s.events) if (['goal', 'ach', 'conquer', 'raidEnd', 'raidFail', 'swarmEnd', 'swarm', 'flight', 'kill'].includes(e.type)) log.push(`${tm()} ${e.msg}${e.type === 'goal' ? ' -> ' + A.GOALS[s.goal].text.slice(0, 40) : ''}`);
     s.events.length = 0; s.changed.length = 0;
     for (const p of [25, 50, 100, 250, 500, 1000]) if (!ms['pop' + p] && s.n >= p) ms['pop' + p] = tm();
   }
   if (k % (30 * (+process.env.SNAP || (HOURS < 0.5 ? 30 : 300))) === 0) log.push(`${tm()} Y${s.year} ${A.SEASONS[s.season]} n=${s.n} [${s.roleCount}] food=${s.food | 0}/${s.storeCap} house=${s.housing} brood=${s.brood.length}/${s.broodCap} income/min=${(s.incomeEMA * 60).toFixed(0)} born=${s.stats.born} died=${s.stats.died} del=${s.stats.delivered|0} upk/min=${(s.upkeep * 60).toFixed(1)} dug=${s.stats.dug} st=${Array.from(s.stCount).join('.')} piles=${s.piles.length} sp=${s.enemies.filter(e=>e.k===0).length} goal=${s.goal} ach=${Object.keys(s.ach).length} pots=${s.honeypots} up=${Object.values(s.up).join('')}`);
 }
+log.push('moles: ' + JSON.stringify({ kills: s.stats.moleKills || 0, beaten: s.stats.molesBeaten || 0, ate: s.stats.moleAte || 0, food: Math.round(s.stats.moleFood || 0) }));
 console.log(log.join('\n'));
 console.log('milestones', JSON.stringify(ms), 'peak', s.stats.peak, 'secs', (Date.now() - t0) / 1000);
 if (process.env.SAVE) require('fs').writeFileSync(process.env.SAVE, JSON.stringify(A.serialize(s)));
