@@ -103,7 +103,10 @@ p.help { margin: 4px 0 8px; opacity: .8; font-size: 13px; }
   .ib { width: 34px; height: 34px; border-radius: 10px; }
   .btns { gap: 4px; }
 }
-#bDesert { display: block; margin: 10px auto 0; }
+#bDesert, #bForest { display: block; margin: 10px auto 0; }
+.big.alt2 { background: linear-gradient(180deg, #5e8a3a, #2f4a1c); box-shadow: 0 8px 30px rgba(90, 140, 50, .3); }
+#goal.adv { border-color: rgba(255, 190, 80, .7); background: rgba(48, 26, 8, .9); }
+#goal.adv #goalBar { background: #f0b040; }
 .big.alt { background: linear-gradient(180deg, #c98a3a, #7a4a18); box-shadow: 0 8px 30px rgba(200, 130, 40, .3); }
 #bPlay { display: block; margin: 0 auto; }
 #pauseOv button { pointer-events: auto; }

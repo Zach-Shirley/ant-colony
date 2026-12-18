@@ -123,18 +123,19 @@
   const aa = f => { const a = (f - 0.5) / 0.07 + 0.5; return a < 0 ? 0 : a > 1 ? 1 : a; };
   const GRASS_BASE = [[66, 110, 44], [70, 118, 52], [62, 98, 40], [72, 112, 48], [80, 96, 46]];
   const SAND_BASE = [[206, 172, 118], [196, 170, 112], [190, 156, 104], [210, 178, 126], [184, 150, 102]];
+  const LITTER_BASE = [[92, 74, 44], [84, 82, 42], [98, 70, 40], [80, 64, 44], [74, 70, 40]];
   function paint(x0, y0, x1, y1) {
     x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1);
     const pw = (x1 - x0 + 1) * CR, ph = (y1 - y0 + 1) * CR;
     buildMasks();
-    const D = desert(), ST = D ? [176, 118, 84] : [134, 129, 120], RK = D ? [150, 104, 78] : [104, 99, 94];
-    const SO = D ? [178, 124, 74, 50, 36, 22] : [122, 80, 48, 40, 30, 18], CL = D ? [222, 206, 178] : null;
+    const D = desert(), F = forest(), ST = D ? [176, 118, 84] : F ? [112, 124, 96] : [134, 129, 120], RK = D ? [150, 104, 78] : F ? [86, 70, 56] : [104, 99, 94];
+    const SO = D ? [178, 124, 74, 50, 36, 22] : F ? [92, 62, 40, 34, 24, 14] : [122, 80, 48, 40, 30, 18], CL = D ? [222, 206, 178] : null;
     const img = tx.createImageData(pw, ph), d = img.data;
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const under = cy >= SURF;
       const nSt = under ? 0 : cnt(STONE, cx, cy), stShadow = !under && near(STONE, cx - 1, cy - 1, 2) && cnt(STONE, cx, cy) < 25;
       const zUni = under ? zoneUni(cx, cy) : 0, nCl = under ? cnt(CLAY, cx, cy) : 0, nRk = under ? cnt(ROCK, cx, cy) : 0, nTn = under ? cnt(TUN, cx, cy) : 0;
-      const GB = D ? SAND_BASE : GRASS_BASE, gb = GB[A.COL_AREA[cx]] || GB[0];
+      const GB = D ? SAND_BASE : F ? LITTER_BASE : GRASS_BASE, gb = GB[A.COL_AREA[cx]] || GB[0];
       for (let py = 0; py < CR; py++) {
         const Y = cy * CR + py, row = ((Y - y0 * CR) * pw + (cx - x0) * CR) * 4;
         for (let px = 0; px < CR; px++) {
@@ -183,7 +184,7 @@
                 r += (tr - r) * a; g += (tg - g) * a; b += (tb - b) * a;
               }
             }
-            if (cy === SURF && py < 3 && !(s.cell[cy * W + cx] === TUN)) { if (D) { r = r * 0.6 + 70; g = g * 0.6 + 55; b = b * 0.6 + 35; } else { r = r * 0.5 + 35; g = g * 0.5 + 60; b = b * 0.5 + 20; } }
+            if (cy === SURF && py < 3 && !(s.cell[cy * W + cx] === TUN)) { if (D) { r = r * 0.6 + 70; g = g * 0.6 + 55; b = b * 0.6 + 35; } else if (F) { r = r * 0.5 + 40; g = g * 0.5 + 34; b = b * 0.5 + 18; } else { r = r * 0.5 + 35; g = g * 0.5 + 60; b = b * 0.5 + 20; } }
           }
           d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
         }
@@ -200,6 +201,13 @@
           tx.strokeStyle = 'rgba(120,84,44,.22)'; tx.lineWidth = 0.5; tx.beginPath(); const ry = py + 2 + hash(i, 3) * 6; tx.moveTo(px, ry); tx.quadraticCurveTo(px + 5, ry - 1.2, px + C, ry); tx.stroke();
           if (hash(i, 20) < 0.05) { tx.strokeStyle = 'rgba(150,130,60,.8)'; tx.lineWidth = 0.5; tx.beginPath(); const fx = px + 2 + hash(i, 22) * 6, fy = py + 3 + hash(i, 23) * 5; for (let k = -2; k <= 2; k++) { tx.moveTo(fx, fy); tx.lineTo(fx + k * 0.9, fy - 2.5 + Math.abs(k) * 0.4); } tx.stroke(); }
           else if (hash(i, 24) < 0.012) { const fx = px + 4, fy = py + 6; tx.fillStyle = '#4f7a3a'; tx.beginPath(); if (tx.roundRect) { tx.roundRect(fx - 1, fy - 5, 2.2, 6, 1.1); tx.roundRect(fx - 3, fy - 3.5, 1.5, 3, 0.75); tx.roundRect(fx + 1.8, fy - 4, 1.5, 3, 0.75); } else tx.rect(fx - 1, fy - 5, 2, 6); tx.fill(); tx.fillStyle = '#e88aa8'; tx.beginPath(); tx.arc(fx + 0.1, fy - 5.2, 0.8, 0, 7); tx.fill(); }
+          continue;
+        }
+        if (F) {
+          const LC = ['rgba(176,96,34,.5)', 'rgba(150,120,40,.45)', 'rgba(120,64,30,.5)', 'rgba(190,140,50,.42)', 'rgba(96,110,44,.42)'];
+          for (let k = 0; k < 2; k++) if (hash(i, k + 3) < (k ? 0.25 : 0.6)) { tx.fillStyle = LC[(hash(i, k + 5) * 5) | 0]; tx.beginPath(); tx.ellipse(px + 1 + hash(i, k + 7) * 8, py + 1 + hash(i, k + 9) * 8, 1.4 + hash(i, k + 11) * 1.2, 0.7 + hash(i, k + 13) * 0.5, hash(i, k + 15) * 3.1, 0, 7); tx.fill(); }
+          if (hash(i, 18) < 0.16) { tx.fillStyle = 'rgba(90,140,60,.45)'; tx.beginPath(); tx.arc(px + 2 + hash(i, 19) * 6, py + 2 + hash(i, 25) * 6, 1.2 + hash(i, 26), 0, 7); tx.fill(); }
+          if (hash(i, 20) < 0.025) { const fx = px + 3 + hash(i, 22) * 4, fy = py + 4 + hash(i, 23) * 4; tx.fillStyle = '#e8dcc0'; tx.fillRect(fx - 0.4, fy - 1, 0.9, 2.2); tx.fillStyle = hash(i, 21) < 0.5 ? '#c24a2e' : '#c89a5a'; tx.beginPath(); tx.ellipse(fx, fy - 1.2, 1.8, 1.1, 0, Math.PI, 0); tx.fill(); }
           continue;
         }
         tx.fillStyle = 'rgba(30,62,20,.5)';
@@ -330,6 +338,7 @@
     for (const e of s.enemies) drawEnemy(e);
     // locked areas
     drawLocks();
+    if (riskOn()) drawRisk(cx0, cx1);
     // chamber ghost
     if (ghost && (tool === 'chamber')) drawGhost();
     // rain
@@ -337,6 +346,36 @@
     if (s.rain) drawRain(oy + SURF * C * z);
   }
 
+  // flood risk: which tunnels a typical / heavy rain fills (deepest first), and the heavy-rain water line
+  let showRisk = (() => { try { return localStorage.getItem(KEY + 'risk') !== '0'; } catch (e) { return true; } })(), riskKey = '', riskC = null;
+  const riskOn = () => showRisk && (tool === 'dig' || tool === 'chamber') && !s.rain;
+  function drawRisk(x0, x1) {
+    const key = s.floodOrder.length + ':' + s.entrances.join() + ':' + s.up.mound + ':' + s.tunnels;
+    if (key !== riskKey) {
+      riskKey = key; const r = A.floodRisk(s), o = s.floodOrder;
+      const nt = Math.min(o.length, r.typical), nh = Math.min(o.length, r.heavy);
+      let top = H; for (let k = 0; k < nh; k++) top = Math.min(top, (o[k] / W) | 0);
+      // merge each row into runs of the same risk so it reads as water, not tiles
+      const cat = new Map(); for (let k = 0; k < nh; k++) cat.set(o[k], k < nt ? 1 : 2);
+      const runs = [], keys = [...cat.keys()].sort((a, b) => a - b);
+      for (const c of keys) { const r = runs[runs.length - 1], y = (c / W) | 0, x = c % W, k = cat.get(c); if (r && r[0] === y && r[2] === x - 1 && r[3] === k) r[2] = x; else runs.push([y, x, x, k]); }
+      riskC = { nt, nh, top, all: nh >= o.length, runs };
+    }
+    const tm = performance.now() / 1000;
+    for (const [y, xa, xb, k] of riskC.runs) {
+      if (xb < x0 || xa > x1) continue;
+      ctx.fillStyle = k === 1 ? `rgba(60,140,255,${0.4 + 0.08 * Math.sin(tm * 3)})` : 'rgba(120,180,255,.22)';
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(xa * C - 0.5, y * C + 0.5, (xb - xa + 1) * C + 1, C, 2.5); else ctx.rect(xa * C, y * C, (xb - xa + 1) * C, C); ctx.fill();
+    }
+    if (riskC.nh > 0) {
+      const y = riskC.top * C;
+      ctx.strokeStyle = 'rgba(140,195,255,.85)'; ctx.lineWidth = 0.8; ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(x0 * C, y); ctx.lineTo((x1 + 1) * C, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = '5px system-ui, sans-serif'; ctx.fillStyle = 'rgba(190,220,255,.95)';
+      ctx.textAlign = 'center'; const lx = cam.x;
+      ctx.fillText(riskC.all ? 'Heavy rain floods the whole nest' : 'Heavy rain fills up to here', lx, y - 2); ctx.textAlign = 'left';
+    }
+  }
   function drawUnderground(x0, x1, y0, y1) {
     const t = performance.now() / 1000;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -404,7 +443,7 @@
     const x = p.x * C, y = p.y * C, f = Math.sqrt(p.amt / p.max), r = 3 + 7 * f;
     const col = CARRY_COL[p.type];
     if (p.type === 'leaf') {
-      ctx.fillStyle = desert() ? '#c9b46a' : '#5aa63a';
+      ctx.fillStyle = desert() ? '#c9b46a' : forest() ? '#c0702c' : '#5aa63a';
       for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.ellipse(x + (k - 1) * r * 0.5, y + (k % 2) * 2, r * 0.7, r * 0.35, k * 0.9, 0, 7); ctx.fill(); }
       ctx.strokeStyle = '#2f6a1e'; ctx.lineWidth = 0.6; ctx.beginPath(); ctx.moveTo(x - r * 0.8, y); ctx.lineTo(x + r * 0.8, y + 1); ctx.stroke();
       return;
@@ -537,6 +576,7 @@
     if (e.wait > 0) return;
     const x = e.x * C, y = e.y * C;
     if (e.k === 0 && desert()) { drawScorpion(e, x, y); hpBar(x, y - 11, e.hp / e.mhp, 16); }
+    else if (e.k === 0 && forest()) { drawCentipede(e, x, y); hpBar(x, y - 13, e.hp / e.mhp, 16); }
     else if (e.k === 0) {
       const t = performance.now() / 90;
       ctx.strokeStyle = '#1b1414'; ctx.lineWidth = 1.2; ctx.beginPath();
@@ -560,6 +600,28 @@
       drawAnt(x, y, e.a, '#141414', 1.1);
       if (e.carry) { ctx.fillStyle = '#e8c46a'; ctx.fillRect(x + Math.cos(e.a) * 3.8 - 1.2, y + Math.sin(e.a) * 3.8 - 1.2, 2.4, 2.4); }
     }
+  }
+  function drawCentipede(e, x, y) {
+    // body segments trail behind along a remembered path
+    const tr = e._tr || (e._tr = []);
+    const last = tr[0];
+    if (!last || Math.hypot(last[0] - x, last[1] - y) > 1.6) { tr.unshift([x, y]); if (tr.length > 11) tr.pop(); }
+    const t = performance.now() / 70;
+    ctx.lineCap = 'round';
+    for (let k = tr.length - 1; k >= 0; k--) {
+      const [sx, sy] = tr[k], nx = (tr[k + 1] || tr[k])[0], ny = (tr[k + 1] || tr[k])[1];
+      const a = k ? Math.atan2(tr[k - 1][1] - sy, tr[k - 1][0] - sx) : e.a, pa = a + Math.PI / 2, w = Math.sin(t + k * 1.1) * 0.9;
+      ctx.strokeStyle = '#3a1a0c'; ctx.lineWidth = 0.6; ctx.beginPath();
+      for (const sd of [-1, 1]) { ctx.moveTo(sx, sy); ctx.lineTo(sx + Math.cos(pa) * sd * 3.6 + Math.cos(a) * w * sd, sy + Math.sin(pa) * sd * 3.6 + Math.sin(a) * w * sd); }
+      ctx.stroke();
+      ctx.fillStyle = k % 2 ? '#8a3a18' : '#a8481e'; ctx.beginPath(); ctx.ellipse(sx, sy, 2.2, 1.8, a, 0, 7); ctx.fill();
+      void nx; void ny;
+    }
+    const ca = Math.cos(e.a), sa = Math.sin(e.a);
+    ctx.fillStyle = '#5a2410'; ctx.beginPath(); ctx.arc(x + ca * 1.2, y + sa * 1.2, 2.1, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#3a1a0c'; ctx.lineWidth = 0.6; ctx.beginPath();
+    for (const sd of [-1, 1]) { ctx.moveTo(x + ca * 2.5, y + sa * 2.5); ctx.quadraticCurveTo(x + ca * 5 - sa * sd * 1.5, y + sa * 5 + ca * sd * 1.5, x + ca * 6.5 - sa * sd * 3, y + sa * 6.5 + ca * sd * 3); }
+    ctx.stroke();
   }
   function drawScorpion(e, x, y) {
     const t = performance.now() / 110, ca = Math.cos(e.a), sa = Math.sin(e.a);
@@ -738,7 +800,7 @@
     cv.classList.toggle('paint', t !== 'look');
     if (t === 'chamber') openPop(); else closePop();
     chamberLabel();
-    hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Two fingers to move.', chamber: 'Tap soil next to a tunnel to plan a chamber.', erase: 'Drag over plans to cancel them, or over a chamber to clear its type.' }[t]);
+    hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Blue shows where rain floods.', chamber: 'Tap soil next to a tunnel. Blue cells flood in rain: build above the line.', erase: 'Drag over plans to cancel them, or over a chamber to clear its type.' }[t]);
   }
   function openPop() { $('chamberPick').classList.remove('hidden'); document.querySelectorAll('#chamberPick button').forEach(b => b.classList.toggle('on', +b.dataset.z === chamberZ)); }
   function closePop() { $('chamberPick').classList.add('hidden'); }
@@ -756,8 +818,10 @@
   // toasts queue up and show at most two at a time, so the first minute stays calm
   const tq = []; let tNext = 0;
   const DESERT_TXT = [[/Clover Patch/g, 'Cactus Patch'], [/Old Log/g, 'Dry Wash'], [/Picnic Blanket/g, 'Old Camp'], [/Picnic/g, 'Old Camp'], [/Spiders/g, 'Scorpions'], [/spiders/g, 'scorpions'], [/Spider/g, 'Scorpion'], [/spider/g, 'scorpion'], [/the meadow/g, 'the desert'], [/Rain pours/g, 'Rare flash floods pour']];
-  function bt(txt) { if (!s || s.biome !== 'desert' || !txt) return txt; for (const [a, b] of DESERT_TXT) txt = txt.replace(a, b); return txt; }
+  const FOREST_TXT = [[/Clover Patch/g, 'Fern Hollow'], [/Old Log/g, 'Fallen Oak'], [/Picnic Blanket/g, 'Mushroom Ring'], [/Picnic/g, 'Mushroom Ring'], [/Spiders/g, 'Centipedes'], [/spiders/g, 'centipedes'], [/Spider/g, 'Centipede'], [/spider/g, 'centipede'], [/the meadow/g, 'the forest floor']];
+  function bt(txt) { if (!s || !txt) return txt; const T = s.biome === 'desert' ? DESERT_TXT : s.biome === 'forest' ? FOREST_TXT : null; if (T) for (const [a, b] of T) txt = txt.replace(a, b); return txt; }
   const desert = () => s && s.biome === 'desert';
+  const forest = () => s && s.biome === 'forest';
   function toast(msg, cls) {
     msg = bt(msg);
     const box = $('toasts');
@@ -810,18 +874,21 @@
         <h3>Rival Hill</h3><div id="cWar"></div>
         <h3>Daughter colonies</h3><div id="cFlight"></div>
         <h3>View</h3>
-        <div class="row"><div class="grow"><div class="t">Pheromone trails</div><div class="d">Gold leads to food, blue leads home.</div></div><button class="btn ghost" id="bTrails"></button></div>`;
+        <div class="row"><div class="grow"><div class="t">Pheromone trails</div><div class="d">Gold leads to food, blue leads home.</div></div><button class="btn ghost" id="bTrails"></button></div>
+        <div class="row"><div class="grow"><div class="t">Flood risk while digging</div><div class="d">Tunnel and Chamber tools show which tunnels rain fills: bright in a typical rain, pale in a heavy one.</div></div><button class="btn ghost" id="bRisk"></button></div>`;
         body.querySelectorAll('.mix input[data-r]').forEach(inp => {
           inp.value = s.mix[+inp.dataset.r];
           inp.oninput = () => { s.mix[+inp.dataset.r] = +inp.value; if (s.mix[0] + s.mix[1] + s.mix[2] === 0) s.mix[0] = 1; updMix(); };
         });
         $('bTrails').onclick = () => { showTrails = !showTrails; renderPanel(true); };
+        $('bRisk').onclick = () => { showRisk = !showRisk; try { localStorage.setItem(KEY + 'risk', showRisk ? '1' : '0'); } catch (e) {} renderPanel(true); };
         $('rReserve').value = Math.round(s.reserve * 100);
         $('rReserve').oninput = e => { s.reserve = +e.target.value / 100; $('vReserve').textContent = e.target.value + '%'; };
         $('vReserve').textContent = Math.round(s.reserve * 100) + '%';
       }
       updMix();
       $('bTrails').textContent = showTrails ? 'On' : 'Off';
+      $('bRisk').textContent = showRisk ? 'On' : 'Off';
       const st = [
         ['Workers', rc[0]], ['Soldiers', rc[1]], ['Scouts', rc[2]], ['Brood', `${s.brood.length}/${s.broodCap}`],
         ['Housing', `${s.n + s.brood.length}/${s.housing}`], ['Store', `${fmt(s.food)}/${fmt(s.storeCap)}`],
@@ -884,18 +951,19 @@
         <h3>How to play</h3>
         <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
         <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
-        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : ''}Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
+        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
         <h3>Save</h3>
-        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Meadow</button><button class="btn ghost" id="bResetD">Desert (harder)</button></div>
+        <div class="row"><div class="grow"><div class="t">Start a new colony</div><div class="d">Erases this save.</div></div><button class="btn ghost" id="bReset">Meadow</button><button class="btn ghost" id="bResetD">Desert (harder)</button><button class="btn ghost" id="bResetF">Forest (rainy)</button></div>
         <p class="help small">All rights reserved; source is public to read.</p>`;
       $('bReset').onclick = () => newColony('meadow');
       $('bResetD').onclick = () => newColony('desert');
+      $('bResetF').onclick = () => newColony('forest floor');
     }
   }
-  function newColony(b) { if (!confirm('Erase this colony and start a new ' + b + ' colony?')) return; localStorage.removeItem(KEY + 'save'); s = A.create(0, b); drawTerrain(); fitStart(); save(); closeSheet(); }
-  function areaDesc(k) { if (desert()) return ['', 'Cactus fruit, sweet and plentiful.', 'Seeds and dead insects washed down by storms.', 'Crumbs left by campers, but scorpions prowl.'][k] || ''; return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
+  function newColony(b) { if (!confirm('Erase this colony and start a new ' + b + ' colony?')) return; localStorage.removeItem(KEY + 'save'); s = A.create(0, b === 'forest floor' ? 'forest' : b); drawTerrain(); fitStart(); save(); closeSheet(); }
+  function areaDesc(k) { if (forest()) return ['', 'Ferns and deep leaf litter: the best garden food.', 'A rotting oak full of berries and beetle grubs.', 'Mushrooms and grubs, rich food, but centipedes hunt here.'][k] || ''; if (desert()) return ['', 'Cactus fruit, sweet and plentiful.', 'Seeds and dead insects washed down by storms.', 'Crumbs left by campers, but scorpions prowl.'][k] || ''; return ['', 'Leafy ground, good for a fungus garden.', 'Rotting wood full of berries.', 'Huge crumb piles, but busy with spiders.'][k] || ''; }
   function updMix() {
     const tot = s.mix[0] + s.mix[1] + s.mix[2] || 1;
     document.querySelectorAll('.mix input[data-r]').forEach(inp => { const l = inp.parentNode; const r = +l.querySelector('input').dataset.r; l.querySelector('.pct').textContent = Math.round(s.mix[r] / tot * 100) + '%'; });
@@ -911,8 +979,12 @@
     $('vBrood').textContent = s.brood.length; $('vBcap').textContent = '/' + s.broodCap;
     $('vSeason').textContent = (s.rain ? '☂ ' : '') + A.SEASONS[s.season]; $('vYear').textContent = 'Y' + s.year;
     $('vSeasonBar').style.width = ((s.time % A.SEASON_LEN) / A.SEASON_LEN * 100) + '%';
-    const g = A.GOALS[s.goal], [a, b] = g.prog(s);
-    if (lastGoal !== s.goal) { $('goalText').textContent = bt(g.text); lastGoal = s.goal; }
+    const g = A.GOALS[s.goal];
+    let [a, b] = g.prog(s);
+    const adv = s.advice === 'house';
+    if (adv) { const tx = `Nest full (${fmt(s.n + s.brood.length)}/${fmt(s.housing)}). Dig housing: plan chambers or tunnels.`; if ($('goalText').textContent !== tx) $('goalText').textContent = tx; lastGoal = -1; a = s.markedCount - s.unconnected; b = 8; }
+    else if (lastGoal !== s.goal) { $('goalText').textContent = bt(g.text); lastGoal = s.goal; }
+    $('goal').classList.toggle('adv', adv);
     $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
     if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
     pumpToasts();
@@ -927,6 +999,7 @@
         case 'food': snd('food'); break;
         case 'spider': case 'raid': case 'raidWarn': toast(e.msg, 'warn'); snd('alarm'); break;
         case 'rain': toast(e.msg, 'warn'); snd('rain'); break;
+        case 'house': toast(e.msg, 'warn'); break;
         case 'starve': case 'flood': case 'raidFail': toast(e.msg, 'warn'); break;
         case 'ach': toast('🏆 ' + e.msg, 'good'); snd('good'); $('goalDot').classList.remove('hidden'); break;
         case 'goal': toast('✓ ' + e.msg, 'good'); snd('good'); lastGoal = -1; break;
@@ -1004,6 +1077,8 @@
   $('startNote').textContent = fresh ? 'Tip: watch the gold trails form between food and the nest.' : `Year ${s.year} colony · ${fmt(s.n)} ants`;
   $('bPlay').textContent = fresh ? 'Play the meadow' : 'Continue';
   $('bDesert').classList.toggle('hidden', !fresh);
+  $('bForest').classList.toggle('hidden', !fresh);
+  $('bForest').onclick = () => { s = A.create(0, 'forest'); drawTerrain(); fitStart(); $('bPlay').onclick(); };
   $('bDesert').onclick = () => { s = A.create(0, 'desert'); drawTerrain(); fitStart(); $('bPlay').onclick(); };
   $('bPlay').onclick = () => {
     audioInit(); $('start').classList.add('hidden'); running = true; last = performance.now();

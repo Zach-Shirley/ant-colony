@@ -23,6 +23,16 @@
   // second map: a desert. Same layout, different food, weather and hunter.
   const BIOMES = {
     meadow: { name: 'Meadow', areas: null, rainGap: 1, rainInt: 1, rainDur: 1, leafFall: true, hunter: 'spider', hunterHp: 1, heat: 1, stones: 30, rocks: 34 },
+    forest: {
+      name: 'Forest floor', rainGap: 0.75, rainInt: 0.72, rainDur: 1.25, leafFall: true, leafRate: 1.8, hunter: 'centipede', hunterHp: 1.15, heat: 1, stones: 18, rocks: 30, roots: 26, shade: 0.5,
+      areas: [
+        { name: 'Home Clearing', food: { seed: 3, leaf: 2, protein: 0.4 } },
+        { name: 'Fern Hollow', food: { leaf: 4, berry: 1 } },
+        { name: 'Fallen Oak', food: { berry: 3, protein: 1.5 } },
+        { name: 'Mushroom Ring', food: { berry: 3, protein: 2.5 } },
+        { name: 'Rival Hill', food: { seed: 3, berry: 2 } },
+      ],
+    },
     desert: {
       name: 'Desert', rainGap: 2.6, rainInt: 2.1, rainDur: 0.55, leafFall: false, hunter: 'scorpion', hunterHp: 1.35, heat: 0.78, stones: 44, rocks: 46,
       areas: [
@@ -517,7 +527,7 @@
 
     // pheromone decay
     const rainK = s.rain ? 0.985 : 1;
-    const dec = (0.9990 + 0.0002 * s.up.scent) * rainK;
+    const dec = (1 - (0.0010 - 0.0002 * s.up.scent) * (biome(s).shade || 1)) * rainK;
     const decH = 0.9994 * rainK;
     const pf = s.pf, ph = s.ph;
     for (let k = 0; k < NS; k++) { if (pf[k] > 0.002) pf[k] *= dec; else pf[k] = 0; if (ph[k] > 0.002) ph[k] *= decH; else ph[k] = 0; }
@@ -679,6 +689,7 @@
     queenStep(s);
     economyStep(s);
     weatherStep(s);
+    adviceStep(s);
     if (s.tick % 30 === 0) perSecond(s);
   }
 
@@ -774,7 +785,7 @@
       }
     }
     // leaves fall in autumn
-    if (s.season === 2 && s.rand() < DT / 25) { if (biome(s).leafFall) spawnLeafAnywhere(s); else for (let k = 0; k < 4; k++) if (s.unlocked[k]) spawnFood(s, k); }
+    if (s.season === 2 && s.rand() < DT / 25) { if (biome(s).leafFall) { spawnLeafAnywhere(s); if (biome(s).leafRate && s.rand() < biome(s).leafRate - 1) spawnLeafAnywhere(s); } else for (let k = 0; k < 4; k++) if (s.unlocked[k]) spawnFood(s, k); }
     for (let k = s.piles.length - 1; k >= 0; k--) {
       const p = s.piles[k];
       p.age = (p.age || 0) + DT;
@@ -807,7 +818,7 @@
       s.rainFloodedChamber = false;
       const gap = (s.season === 2 ? 90 : s.season === 1 ? 200 : 130) * B.rainGap;
       s.nextRain = s.time + gap + s.rand() * gap;
-      s.events.push({ type: 'rain', msg: B.rainInt > 1 ? 'Flash flood! A desert storm is pouring into your entrances.' : 'Rain! Water will pour into your entrances.' });
+      s.events.push({ type: 'rain', msg: B.rainInt > 1 ? 'Flash flood! A desert storm is pouring into your entrances.' : B.rainDur > 1 ? 'Rain! A long forest soak: water will seep into your entrances.' : 'Rain! Water will pour into your entrances.' });
     }
     // drain
     if (s.waterVol > 0) s.waterVol = Math.max(0, s.waterVol - (0.06 + 0.006 * s.waterVol) * DT);
@@ -884,7 +895,7 @@
       e.hp -= dmg * DT;
       if (e.hp <= 0) {
         s.enemies.splice(k, 1);
-        if (e.k === 0) { s.stats.spiders++; addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, e.y | 0), 30); s.events.push({ type: 'kill', msg: biome(s).hunter === 'spider' ? 'Spider killed! Its body is food now.' : 'Scorpion killed! Its body is food now.' }); }
+        if (e.k === 0) { s.stats.spiders++; addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, e.y | 0), 30); s.events.push({ type: 'kill', msg: biome(s).hunter[0].toUpperCase() + biome(s).hunter.slice(1) + ' killed! Its body is food now.' }); }
         else if (e.k === 3) { s.stats.armyKills++; if ((s.stats.armyKills & 3) === 0) addPile(s, 'protein', Math.min(W - 1, Math.max(0, e.x | 0)), Math.min(SURF - 2, Math.max(0, e.y | 0)), 6); }
         else if (e.k === 1) { if (s.raidActive) s.raidActive.left--; if (e.carry) s.food = Math.min(s.storeCap, s.food + e.carry); addPile(s, 'protein', Math.max(0, e.x | 0), Math.min(SURF - 2, e.y | 0), 2); checkRaidEnd(s); }
         continue;
@@ -1009,6 +1020,21 @@
     const g0 = s.goal;
     while (s.goal < GOALS.length - 1 && GOALS[s.goal].check(s)) s.goal++;
     if (s.goal !== g0) s.events.push({ type: 'goal', msg: 'Goal done! Next: ' + GOALS[s.goal].text.split('.')[0] + '.' });
+  }
+  // contextual advice shown in place of the goal when the nest is full
+  function adviceStep(s) {
+    const full = s.n + s.brood.length >= s.housing - 1 && s.n >= 10;
+    s.fullT = full ? (s.fullT || 0) + DT : 0;
+    const plans = s.markedCount - s.unconnected;
+    const was = s.advice;
+    s.advice = s.fullT > 12 && plans < 8 && s.housing < 2400 ? 'house' : null;
+    if (s.advice && !was && s.time > (s._adviceT || 0)) { s._adviceT = s.time + 240; s.events.push({ type: 'house', msg: 'The nest is full! Plan chambers so the queen can keep laying.' }); }
+  }
+  // how many tunnel cells a typical and a heavy rain would fill, given the current entrances
+  function floodRisk(s) {
+    const B = biome(s), ent = s.entrances.length, mk = 1 - 0.18 * s.up.mound;
+    const vol = (inten, dur) => { let v = 0, peak = 0; for (let t = 0; t < dur + 40; t += 0.5) { if (t > 4 && t < dur) v += inten * 0.55 * ent * mk * 0.5; v = Math.max(0, v - (0.06 + 0.006 * v) * 0.5); if (v > peak) peak = v; } return peak; };
+    return { typical: Math.floor(vol(1.0 * B.rainInt, 37.5 * B.rainDur)), heavy: Math.floor(vol(1.2 * B.rainInt, 50 * B.rainDur)) };
   }
   function unlock(s, id) {
     if (s.ach[id]) return;
@@ -1251,7 +1277,7 @@
   G.AntSim = {
     W, SURF, H, N, NS, GRASS, SOIL, CLAY, ROCK, TUN, STONE, Z_NONE, Z_QUEEN, Z_NURS, Z_STORE, Z_GARDEN,
     R_W, R_S, R_SC, S_IDLE, S_OUT, S_SEARCH, S_RETURN, S_CARRYIN, S_DIG, S_HOME, S_GUARD, S_RAID, MAXA, DT,
-    BIOMES, biome, areaName, raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
+    BIOMES, biome, areaName, floodRisk, raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
     create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
     serialize, deserialize, offline, diggable, shapeChamber,
