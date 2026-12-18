@@ -4,6 +4,7 @@ const { W, H, SURF, TUN } = A;
 const seed = +process.argv[2] || 7, HOURS = +process.argv[3] || 3;
 const s = A.create(seed, process.env.BIOME);
 const log = [], t0 = Date.now();
+log.push = l => { console.log(l); return 0; };   // print as it goes, so long runs can be read mid-way
 let lastGoal = 0, chamberCount = 0, sumpYear = 0;
 function free(i) { return s.cell[i] !== TUN && !s.mark[i]; }
 function siteOK(cx, cy) {
@@ -95,6 +96,6 @@ for (let k = 0; k < total; k++) {
 }
 log.push('tally: ' + JSON.stringify(tally) + ' starvedDied: ' + (s.stats.starved || 0));
 log.push('moles: ' + JSON.stringify({ kills: s.stats.moleKills || 0, beaten: s.stats.molesBeaten || 0, ate: s.stats.moleAte || 0, food: Math.round(s.stats.moleFood || 0) }));
-console.log(log.join('\n'));
+
 console.log('milestones', JSON.stringify(ms), 'peak', s.stats.peak, 'secs', (Date.now() - t0) / 1000);
 if (process.env.SAVE) require('fs').writeFileSync(process.env.SAVE, JSON.stringify(A.serialize(s)));

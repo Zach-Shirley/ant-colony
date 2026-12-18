@@ -1016,8 +1016,9 @@
     const g = A.GOALS[s.goal];
     let [a, b] = g.prog(s);
     const adv = s.advice === 'house';
-    if (adv) { const tx = `Nest full (${fmt(s.n + s.brood.length)}/${fmt(s.housing)}). Dig housing: plan chambers or tunnels.`; if ($('goalText').textContent !== tx) $('goalText').textContent = tx; lastGoal = -1; a = s.markedCount - s.unconnected; b = 8; }
-    else if (lastGoal !== s.goal) { $('goalText').textContent = bt(g.text); lastGoal = s.goal; }
+    // nest-full advice sits under the goal instead of hiding it (the goal may be doable right now)
+    if (adv) { const h = `${bt(g.text.split(/(?<=\.) /)[0])}<small class="advl">Nest full (${fmt(s.n + s.brood.length)}/${fmt(s.housing)}): plan chambers or tunnels for room.</small>`; if ($('goalText')._h !== h) { $('goalText')._h = h; $('goalText').innerHTML = h; } lastGoal = -1; }
+    else if (lastGoal !== s.goal) { $('goalText').textContent = bt(g.text); $('goalText')._h = null; lastGoal = s.goal; }
     $('goal').classList.toggle('adv', adv);
     $('goalBar').style.width = Math.min(100, a / b * 100) + '%';
     if (hintT && performance.now() > hintT) { $('hint').textContent = ''; hintT = 0; }
