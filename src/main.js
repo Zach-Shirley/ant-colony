@@ -805,8 +805,9 @@
       const n = A.placeChamber(s, x, y, chamberZ);
       if (n) {
         snd('click'); A.recompute(s);
+        if (s.unconnected > 0 && A.connectPlan(s, x, y) > 0) { A.recompute(s); hint('Planned a tunnel to it from the nest. Workers will dig both.'); }
         if (s.unconnected > 0) toast('Red plans are not connected. Use Tunnel to draw a path from the nest.', 'warn');
-        else hint('Workers will dig it soon.');
+        else hint(s.markedCount > n ? 'Planned a tunnel to it from the nest. Workers will dig both.' : 'Workers will dig it soon.');
       }
       else toast('Pick soil you can dig (not rock, not locked land).', 'warn');
       return;
@@ -983,7 +984,7 @@
       body.innerHTML = `
         <h3>How to play</h3>
         <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
-        <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
+        <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest; a chamber placed away from it gets a tunnel planned to it automatically.</p>
         <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, hard-packed sand digs slower, the dry air makes ants eat a little more and the queen lay a little slower, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Once the rival hill falls (or from year 6), ${desert() ? 'golden moles' : forest() ? 'shrews' : 'moles'} may burrow in from the sides: they eat ants, brood and stores until your soldiers drive them off. Rock blocks them, and their runs settle back into soil within minutes (drag Undo over a run to have it packed faster). Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>

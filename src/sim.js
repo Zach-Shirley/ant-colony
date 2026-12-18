@@ -1240,6 +1240,27 @@
     if (n || rez) s.dirty = true;
     return n + rez;
   }
+  // plan the shortest tunnel from the nest to a cut-off plan at (x, y); gives up past maxLen cells
+  function connectPlan(s, x, y, maxLen) {
+    if (!inB(x, y) || y <= SURF) return 0;
+    const start = y * W + x, prev = new Int32Array(N).fill(-2), q = [start]; prev[start] = -1;
+    for (let h = 0; h < q.length; h++) {
+      const i = q[h];
+      if (s.cell[i] === TUN && s.dEnt[i] >= 0) {
+        const path = []; for (let j = prev[i]; j >= 0; j = prev[j]) if (!s.mark[j] && diggable(s, j)) path.push(j);
+        if (path.length > (maxLen || 40)) return 0;
+        for (const j of path) { s.mark[j] = 1; s.zone[j] = 0; }
+        s.dirty = true; return path.length || -1;
+      }
+      const cx = i % W;
+      for (const j of [i - W, i - 1, i + 1, i + W]) {
+        if (j < (SURF + 1) * W || j >= N || prev[j] !== -2) continue;
+        if ((j === i - 1 && cx === 0) || (j === i + 1 && cx === W - 1)) continue;
+        if (s.cell[j] === TUN || diggable(s, j)) { prev[j] = i; q.push(j); }
+      }
+    }
+    return 0;
+  }
   function fillCell(s, x, y) {
     // erase marks, or unzone dug cells (except queen chamber)
     if (!inB(x, y) || y < SURF) return false;
@@ -1496,7 +1517,7 @@
     R_W, R_S, R_SC, S_IDLE, S_OUT, S_SEARCH, S_RETURN, S_CARRYIN, S_DIG, S_HOME, S_GUARD, S_RAID, MAXA, DT,
     BIOMES, biome, areaName, floodRisk, raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
-    create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
+    create, step, recompute, markDig, placeChamber, connectPlan, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
     serialize, deserialize, offline, diggable, shapeChamber, runLeft,
   };
   if (typeof module !== 'undefined') module.exports = G.AntSim;
