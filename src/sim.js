@@ -1421,9 +1421,9 @@
     };
     digPlans();
     // with nothing left to dig and the nest (or the stores) full, the workers dig a Food Store of their own
-    let selfDug = 0, selfLeft = Math.min(3, Math.floor(t / 1800));
+    let selfDug = 0, selfLeft = Math.min(s._selfMax || 1, Math.floor(t / 1800));
     const selfDig = (food) => {
-      if (selfLeft <= 0 || digs <= 0 || s.frontier || s.n < 12) return;
+      if (selfLeft <= 0 || digs <= 0 || s.frontier || s.n < 12 || s._noSelf) return;
       if (s.n + s.brood.length < s.housing - 4 && food < s.storeCap * 0.8) return;
       selfLeft--;
       if (!autoChamber(s)) { selfLeft = 0; return; }

@@ -77,7 +77,12 @@ function decide() {
 }
 function tm() { const t = s.time; return `${(t / 60).toFixed(1)}m`; }
 const total = HOURS * 3600 * 30;
+// AWAY=min:hours applies one offline absence at that minute of play (NOSELF=1 turns off self-dug stores)
+const [awayMin, awayH] = (process.env.AWAY || '').split(':').map(Number);
+if (process.env.NOSELF) s._noSelf = 1;
+if (process.env.SELFMAX) s._selfMax = +process.env.SELFMAX;
 for (let k = 0; k < total; k++) {
+  if (awayMin >= 0 && k === Math.round(awayMin * 60 * 30)) { const b = { n: s.n, food: s.food | 0 }; const r = A.offline(s, awayH * 3600); log.push(`${tm()} AWAY ${awayH}h: n ${b.n}->${s.n} food ${b.food}->${s.food | 0} dug ${r.dug} selfDug ${r.selfDug} house ${s.housing} cap ${s.storeCap}`); }
   A.step(s);
   if (k % 150 === 0) decide();
   if (k % 30 === 0) {

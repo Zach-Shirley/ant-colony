@@ -1,6 +1,6 @@
 # Ant Colony
 
-A living ant colony sim for the browser. Dig a cross-section nest, set the queen's egg mix, and watch real pheromone trails form between food and home on the meadow above. Defend against spiders, rain floods and raids from a rival hill; grow through the seasons, and the colony keeps working while you are away (if it runs out of room with no plans left, the workers dig a Food Store by the queen on their own).
+A living ant colony sim for the browser. Dig a cross-section nest, set the queen's egg mix, and watch real pheromone trails form between food and home on the meadow above. Defend against spiders, rain floods and raids from a rival hill; grow through the seasons, and the colony keeps working while you are away (if it runs out of room with no plans left, the workers dig one Food Store by the queen on their own).
 
 Three maps: the meadow; the desert (harder: rare flash floods, scorpions, hot summer sand, thirsty ants that eat more, leaner food); and the forest floor (rainy: frequent long soaks and centipedes, but shade keeps trails alive longer and autumn brings piles of leaves). With the Tunnel or Chamber tool, blue shading shows which tunnels a rain would flood.
 
