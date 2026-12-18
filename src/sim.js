@@ -133,7 +133,7 @@
       seed, biome: BIOMES[biomeId] ? biomeId : 'meadow', rand: mulberry(seed ^ 0x9e3779b9),
       cell: new Uint8Array(N), zone: new Uint8Array(N), mark: new Uint8Array(N), markOK: new Uint8Array(N), unconnected: 0, dig: new Float32Array(N),
       pf: new Float32Array(NS), ph: new Float32Array(NS), water: new Uint8Array(N),
-      dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N), dMole: new Int16Array(N),
+      dEnt: new Int16Array(N), dStore: new Int16Array(N), dGarden: new Int16Array(N), dNurs: new Int16Array(N), dDig: new Int16Array(N), dQueen: new Int16Array(N), dMole: new Int16Array(N), run: new Uint8Array(N),
       // ants
       n: 0,
       ax: new Float32Array(MAXA), ay: new Float32Array(MAXA), apx: new Float32Array(MAXA), apy: new Float32Array(MAXA), aa: new Float32Array(MAXA),
@@ -887,7 +887,7 @@
       s.rival.hp = Math.min(s.rival.mhp, s.rival.hp + 2 * DT);
     }
     const armor = 1 + 0.3 * s.up.armor;
-    moleStep(s);
+    moleStep(s); runStep(s);
     for (let k = s.enemies.length - 1; k >= 0; k--) {
       const e = s.enemies[k];
       if (e.k === 4) continue;
@@ -925,7 +925,7 @@
       const e = { k: 4, x: dir > 0 ? 0.5 : W - 0.5, y: y + 0.5, cx: dir > 0 ? 0 : W - 1, cy: y, prev: -1, prog: 0, hp, mhp: hp, a: dir > 0 ? 0 : Math.PI, cd: 0, inside: 0, leave: false, dir, tgt: -1, dug: 0 };
       s.mole = e; s.enemies.push(e);
       if (s.cell[y * W + e.cx] === ROCK) s.cell[y * W + e.cx] = SOIL;
-      if (s.cell[y * W + e.cx] !== TUN) { s.cell[y * W + e.cx] = TUN; s.zone[y * W + e.cx] = 0; s.changed.push(y * W + e.cx); s.dirty = true; }
+      if (s.cell[y * W + e.cx] !== TUN) { s.run[y * W + e.cx] = s.cell[y * W + e.cx] === CLAY ? CLAY : SOIL; s.cell[y * W + e.cx] = TUN; s.zone[y * W + e.cx] = 0; s.changed.push(y * W + e.cx); s.dirty = true; }
       s.events.push({ type: 'raidWarn', msg: `A ${name} is burrowing toward your nest from the ${dir > 0 ? 'west' : 'east'}! Soldiers fight it once it breaks in.` });
       return;
     }
@@ -996,18 +996,41 @@
       e.prev = ci; e.cx = best % W; e.cy = (best / W) | 0;
       e.a = Math.atan2(e.cy + 0.5 - e.y, e.cx + 0.5 - e.x);
       if (s.cell[best] !== TUN) {
-        s.cell[best] = TUN; s.zone[best] = 0; s.mark[best] = 0; s.changed.push(best); s.dirty = true; e.dug++;
+        s.run[best] = s.cell[best] === CLAY ? CLAY : SOIL; s.cell[best] = TUN; s.zone[best] = 0; s.mark[best] = 0; s.changed.push(best); s.dirty = true; e.dug++;
       } else if (!e.reach && s.dEnt[best] >= 0) {
         e.reach = true; s.dirty = true;
         s.events.push({ type: 'raidWarn', msg: `The ${name} broke into the nest! Soldiers, to the galleries!` });
       }
-      if (e.leave && (e.cx === 0 || e.cx === W - 1 || e.cy * W + e.cx === e.tgt)) { s.events.push({ type: 'raidEnd', msg: `The ${name} is gone. Its run stays in the soil.` }); endMole(s); return; }
+      if (e.leave && (e.cx === 0 || e.cx === W - 1 || e.cy * W + e.cx === e.tgt)) { s.events.push({ type: 'raidEnd', msg: `The ${name} is gone. Its run will settle back into soil.` }); endMole(s); return; }
     }
     if (e.reach) {
       if (s.zone[e.cy * W + e.cx] || s.dEnt[e.cy * W + e.cx] >= 0) e.inside += DT;
       if (s.tick % 10 === 0) { const mc = e.cy * W + e.cx; bfs(s, s.dMole, i => i === mc); }
     }
   }
+  // ---------- old burrower runs settle back into soil, far end first; Undo marks them for the ants to pack ----------
+  function runStep(s) {
+    if (s.mole || s.tick % 15) return;
+    let best = -1, bs = -2;
+    for (let i = SURF * W; i < N; i++) {
+      const r = s.run[i]; if (!r) continue;
+      if (s.cell[i] !== TUN || s.zone[i]) { s.run[i] = 0; continue; } // dug over or made into a chamber: it is the colony's now
+      const pend = r & 0x80;
+      const sc = (pend ? 1e5 : 0) + (s.dEnt[i] < 0 ? 5e4 : s.dEnt[i]);
+      if (sc > bs) { bs = sc; best = i; }
+    }
+    if (best < 0) return;
+    if (bs >= 1e5 ? s.tick % 30 : s.tick % 120) return; // packing: a cell a second; settling: a cell every 4 s
+    const bx = best % W + 0.5, by = (best / W | 0) + 0.5;
+    const cut = s.dEnt[best] < 0; // cut off from the nest: ants in there climb out rather than wait
+    for (let i = 0; i < s.n; i++) if (s.under[i] && Math.abs(s.ax[i] - bx) < 0.7 && Math.abs(s.ay[i] - by) < 0.7) {
+      if (!cut) return; // wait for the ant to step out
+      const c = randTunnel(s, Z_QUEEN); s.ax[i] = c % W + 0.5; s.ay[i] = (c / W | 0) + 0.5; s.st[i] = S_IDLE;
+    }
+    s.cell[best] = s.run[best] & 0x7f; s.run[best] = 0; s.mark[best] = 0; s.dig[best] = 0;
+    s.changed.push(best); s.dirty = true; s.stats.runFilled = (s.stats.runFilled || 0) + 1;
+  }
+  function runLeft(s) { let n = 0; for (let i = SURF * W; i < N; i++) if (s.run[i]) n++; return n; }
   const MQ = new Int32Array(N);
   function molePath(s, out, tgt) {
     out.fill(-1); out[tgt] = 0; let qh = 0, qt = 0; MQ[qt++] = tgt;
@@ -1018,6 +1041,31 @@
         out[j] = d; MQ[qt++] = j;
       }
     }
+  }
+  function moleSave(e) {
+    const o = {}; for (const k of ['hp', 'mhp', 'cx', 'cy', 'dir', 'leave', 'fled', 'reach', 'inside', 'life', 'dug', 'tgt']) if (e[k] != null) o[k] = typeof e[k] === 'number' ? Math.round(e[k] * 10) / 10 : e[k];
+    return o;
+  }
+  // a burrower that was in the soil when you left plays out its visit in one go
+  function moleOffline(s) {
+    const e = s.mole; if (!e) return null;
+    const name = biome(s).burrower || 'mole';
+    const rc = s.roleCount, armor = 1 + 0.3 * s.up.armor;
+    const bS = Math.min(8, rc[R_S]), dps = bS * 6 * armor + Math.min(8 - bS, rc[R_W] + rc[R_SC]) * 0.5;
+    const left = Math.max(5, 45 - (e.inside || 0)), tFlee = dps > 0 ? Math.max(0, e.hp - e.mhp * 0.35) / dps : 1e9;
+    const tIn = Math.min(left, tFlee), bites = tIn / 0.8;
+    const fLost = Math.min(s.food, bites / 3 * (10 + 1.5 * s.year)), bLost = Math.min(s.brood.length, Math.round(bites / 3));
+    let aLost = Math.min(Math.max(0, s.n - 20), Math.round(bites / 3 * (rc[R_S] ? 0.25 : 0.5)));
+    s.food -= fLost; s.brood.length -= bLost;
+    for (let i = s.n - 1; i >= 0 && aLost > 0; i--) if (s.role[i] !== R_S || !rc[R_W]) { killAnt(s, i); aLost--; }
+    let out = 'left';
+    const killed = tFlee < left && dps > 0 && e.mhp * 0.35 / dps < (rc[R_S] >= 6 ? 12 : 4);
+    if (tFlee < left || killed) { if (!e.fled) s.stats.molesBeaten = (s.stats.molesBeaten || 0) + 1; out = 'fled'; }
+    let gain = 0;
+    if (killed) { gain = Math.round(40 + 10 * s.year); s.food = Math.min(s.storeCap, s.food + gain); s.stats.moleKills = (s.stats.moleKills || 0) + 1; out = 'killed'; }
+    s.stats.moleFood = (s.stats.moleFood || 0) + fLost; s.stats.moleAte = (s.stats.moleAte || 0) + bLost;
+    endMole(s);
+    return { name, out, food: Math.round(fLost), brood: bLost, gain };
   }
   function endMole(s) {
     s.enemies = s.enemies.filter(x => x !== s.mole); s.mole = null; s.dMole.fill(-1);
@@ -1192,6 +1240,7 @@
     const i = y * W + x;
     if (s.mark[i]) { s.mark[i] = 0; s.dig[i] = 0; if (s.cell[i] !== TUN) s.zone[i] = 0; s.dirty = true; return true; }
     if (s.cell[i] === TUN && s.zone[i] && s.zone[i] !== Z_QUEEN) { s.zone[i] = 0; s.changed.push(i); s.dirty = true; return true; }
+    if (s.cell[i] === TUN && s.run[i] && !(s.run[i] & 0x80) && !(s.mole && s.mole.cy * W + s.mole.cx === i)) { s.run[i] |= 0x80; return true; }
     return false;
   }
   function buyUpgrade(s, id) {
@@ -1312,6 +1361,7 @@
       piles: s.piles.map(p => [p.type, +p.x.toFixed(1), +p.y.toFixed(1), Math.round(p.amt), p.max]),
       mix: s.mix, reserve: s.reserve, up: s.up, unlocked: s.unlocked, rival: { alive: s.rival.alive, hp: Math.round(s.rival.hp), mhp: s.rival.mhp },
       nextRain: s.nextRain, nextSpider: s.nextSpider, nextRaid: s.nextRaid, biome: s.biome, raidCount: s.raidCount, swarmNext: s.swarmNext, swarmCount: s.swarmCount, moleNext: s.moleNext, daughters: s.daughters, honeypots: s.honeypots,
+      run: s.run.some(v => v) ? rle(s.run) : undefined, mole: s.mole ? moleSave(s.mole) : undefined,
       stats: s.stats, ach: s.ach, goal: s.goal, incomeEMA: s.incomeEMA, goodEMA: s.goodEMA || 0, waterVol: s.waterVol, lastSeason: s.lastSeason,
     };
   }
@@ -1331,7 +1381,9 @@
     if (d.stats) Object.assign(s.stats, d.stats);
     if (d.ach) s.ach = d.ach;
     s.season = Math.floor(s.time / SEASON_LEN) % 4; s.lastSeason = s.season; s.year = Math.floor(s.time / (SEASON_LEN * 4)) + 1;
+    if (d.run) unrle(d.run, s.run);
     recompute(s);
+    if (d.mole && d.mole.hp > 0) { const e = Object.assign({ k: 4, prog: 0, cd: 0, a: 0, prev: -1, path: null }, d.mole); e.x = e.cx + 0.5; e.y = e.cy + 0.5; s.mole = e; s.enemies.push(e); if (e.reach) { const mc = e.cy * W + e.cx; bfs(s, s.dMole, i => i === mc); } else s.dMole.fill(-1); }
     const ants = d.ants || [6, 0, 2];
     for (let r = 0; r < 3; r++) for (let k = 0; k < ants[r]; k++) spawnAnt(s, r, randTunnel(s, 0));
     s.brood = (d.brood || []).map(b => ({ r: b[0], t: b[1] }));
@@ -1360,6 +1412,16 @@
       if (!done) break;
     }
     const rc = s.roleCount = [0, 0, 0]; for (let i = 0; i < s.n; i++) rc[s.role[i]]++;
+    const mole = moleOffline(s);
+    if (mole) { rc.fill(0); for (let i = 0; i < s.n; i++) rc[s.role[i]]++; }
+    // old burrower runs settle while you are away (one cell every 4 s)
+    let settle = Math.floor(t / 4), filled = 0;
+    if (settle > 0) {
+      const cand = []; for (let i = SURF * W; i < N; i++) if (s.run[i]) { if (s.cell[i] === TUN && !s.zone[i]) cand.push(i); else s.run[i] = 0; }
+      cand.sort((a, b) => (s.dEnt[b] < 0 ? 1e5 : s.dEnt[b]) - (s.dEnt[a] < 0 ? 1e5 : s.dEnt[a]));
+      for (const i of cand) { if (settle-- <= 0) break; s.cell[i] = s.run[i] & 0x7f; s.run[i] = 0; s.mark[i] = 0; s.changed.push(i); filled++; }
+      if (filled) { s.stats.runFilled = (s.stats.runFilled || 0) + filled; recompute(s); for (let i = 0; i < s.n; i++) if (s.under[i] && s.cell[(s.ay[i] | 0) * W + (s.ax[i] | 0)] !== TUN) { const c = randTunnel(s, 0); if (c >= 0) { s.ax[i] = c % W + 0.5; s.ay[i] = (c / W | 0) + 0.5; } } }
+    }
     // a young colony's income estimate is noisy; use at least what its foragers usually manage
     const income = Math.max(s.incomeEMA, s.goodEMA || 0, workers * 0.03) * 0.5;
     const upk = () => 0.5 * (s.roleCount[0] * 0.007 + s.roleCount[2] * 0.009 + s.roleCount[1] * 0.018) * overhead(s) * (1 - 0.12 * s.up.fat);
@@ -1383,7 +1445,7 @@
     s.food = food; s.stats.born += made;
     s.waterVol = 0;
     unlock(s, 'away');
-    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, dug: s.stats.dug - startDug, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1 };
+    return { secs: t, capped: secs > cap, food: s.food - startFood, ants: s.n - startN, dug: s.stats.dug - startDug, storeFull: s.food >= s.storeCap - 1, housingFull: s.n + s.brood.length >= s.housing - 1, mole, filled };
   }
   function pickRole(s, tot) {
     const all = s.roleCount[0] + s.roleCount[1] + s.roleCount[2] + 1;
@@ -1398,7 +1460,7 @@
     BIOMES, biome, areaName, floodRisk, raiseHoneypot, canHoney, honeyCost, maxPots, honeyWinter, HONEY_CAP,
     SEASON_LEN, SEASONS, AREAS, FOOD, FOOD_TYPES, EGG_COST, UPGRADES, ACH, GOALS, MOUND, ENTRANCE_X, COL_AREA,
     create, step, recompute, markDig, placeChamber, fillCell, buyUpgrade, buyArea, upCost, startAttack, recall, setSealed, nuptialFlight, flightCost, tribute, canFly,
-    serialize, deserialize, offline, diggable, shapeChamber,
+    serialize, deserialize, offline, diggable, shapeChamber, runLeft,
   };
   if (typeof module !== 'undefined') module.exports = G.AntSim;
 })(typeof window !== 'undefined' ? window : globalThis);

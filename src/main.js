@@ -396,6 +396,12 @@
         continue;
       }
       if (s.cell[i] !== TUN) continue;
+      if (s.run[i]) {
+        // a burrower's run: loose crumbs (settling), or brown while the ants pack it shut
+        if (s.run[i] & 0x80) { ctx.fillStyle = `rgba(176,120,70,${0.55 + 0.15 * Math.sin(t * 5 + i)})`; for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(px + 2.5 + (k & 1) * 5 + ((i * 3 + k) % 3) * 0.4, py + 2.5 + (k >> 1) * 5 + ((i + k * 5) % 3) * 0.4, 1.9, 0, 7); ctx.fill(); } }
+        else { ctx.fillStyle = 'rgba(120,84,52,.55)'; for (let k = 0; k < 3; k++) ctx.fillRect(px + 1.5 + ((i * 7 + k * 3) % 7), py + 2 + ((i * 5 + k * 4) % 6), 1.3, 1.1); }
+        continue;
+      }
       const z = s.zone[i];
       if (z === A.Z_STORE) {
         const fill = s.food / s.storeCap;
@@ -827,7 +833,7 @@
     cv.classList.toggle('paint', t !== 'look');
     if (t === 'chamber') openPop(); else closePop();
     chamberLabel();
-    hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Blue shows where rain floods.', chamber: 'Tap soil next to a tunnel. Blue cells flood in rain: build above the line.', erase: 'Drag over plans to cancel them, or over a chamber to clear its type.' }[t]);
+    hint({ look: 'Drag to look around. Pinch or scroll to zoom.', dig: 'Drag across soil to plan a tunnel. Blue shows where rain floods.', chamber: 'Tap soil next to a tunnel. Blue cells flood in rain: build above the line.', erase: 'Drag over plans, chamber types or burrower runs to undo them.' }[t]);
   }
   function openPop() { $('chamberPick').classList.remove('hidden'); document.querySelectorAll('#chamberPick button').forEach(b => b.classList.toggle('on', +b.dataset.z === chamberZ)); }
   function closePop() { $('chamberPick').classList.add('hidden'); }
@@ -978,7 +984,7 @@
         <h3>How to play</h3>
         <p class="help">Your ants live in the soil and forage on the meadow above. Scouts wander far and find food; on the way home every ant lays a gold scent trail, and the others follow it. Trails fade, and rain washes them away.</p>
         <p class="help"><b>Tunnel</b>: drag to plan tunnels. <b>Chamber</b>: tap to plan a Nursery (more brood), Food Store (more storage) or Fungus Garden (turns leaves into food). Chambers also give housing. Workers dig plans that touch the nest.</p>
-        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Once the rival hill falls (or from year 6), ${desert() ? 'golden moles' : forest() ? 'shrews' : 'moles'} may burrow in from the sides: they eat ants, brood and stores until your soldiers drive them off. Rock blocks them. Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
+        <p class="help">${desert() ? 'Desert: hot summer sand slows foragers, autumn winds blow in seeds instead of leaves, and the rare storms flood hard. ' : forest() ? 'Forest floor: the shade keeps trails alive twice as long and autumn drops piles of leaves for the fungus gardens, but long soaking rains come often and centipedes hunt the litter. ' : ''}Once the rival hill falls (or from year 6), ${desert() ? 'golden moles' : forest() ? 'shrews' : 'moles'} may burrow in from the sides: they eat ants, brood and stores until your soldiers drive them off. Rock blocks them, and their runs settle back into soil within minutes (drag Undo over a run to have it packed faster). Rain pours into your entrances and fills the <b>deepest</b> tunnels first, so a deep empty shaft keeps your chambers dry. Winter shuts the ${desert() ? 'desert' : forest() ? 'forest floor' : 'meadow'}: store food in autumn. ${desert() ? 'Scorpions' : forest() ? 'Centipedes' : 'Spiders'} hunt in summer and black ants from the Rival Hill raid your stores; soldiers fight both.</p>
         <p class="help">The colony keeps working while you are away, at half speed, for up to 8 hours.</p>
         <p class="help small">Keys: Space pause · 1-4 tools · S speed · T trails · M sound.</p>
         <h3>Save</h3>
@@ -1062,7 +1068,9 @@
     const sheet = $('sheetBody');
     panel = 'away'; $('sheet').classList.remove('hidden'); $('sheetTitle').textContent = 'While you were away';
     sheet.innerHTML = `<p class="help">Your colony kept working for ${fmtTime(r.secs)}${r.capped ? ' (the most it can do alone is 8 hours)' : ''}, at half speed.</p>
-      <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>+${fmt(r.ants)}</b></div><div class="stat"><small>Cells dug</small><b>+${fmt(r.dug)}</b></div></div>
+      <div class="stats"><div class="stat"><small>Food</small><b>${r.food >= 0 ? '+' : ''}${fmt(r.food)}</b></div><div class="stat"><small>New ants</small><b>${r.ants >= 0 ? '+' : '−'}${fmt(Math.abs(r.ants))}</b></div><div class="stat"><small>Cells dug</small><b>+${fmt(r.dug)}</b></div></div>
+      ${r.mole ? `<p class="help">${r.mole.out === 'killed' ? `A ${r.mole.name} broke in and your soldiers killed it (+${fmt(r.mole.gain)} food).` : r.mole.out === 'fled' ? `A ${r.mole.name} broke in; your soldiers drove it off.` : `A ${r.mole.name} broke in and had its fill before it left.`}${r.mole.food || r.mole.brood ? ` It ate ${fmt(r.mole.food)} food${r.mole.brood ? ` and ${r.mole.brood} brood` : ''}.` : ''}</p>` : ''}
+      ${r.filled ? `<p class="help">${r.filled} cells of old burrower runs settled back into soil.</p>` : ''}
       ${r.storeFull ? '<p class="help">Your stores filled up. Dig more Food Stores to keep more while you are away.</p>' : ''}
       ${r.housingFull ? '<p class="help">The nest is full. Dig chambers so the queen has room for more ants.</p>' : ''}
       <p style="text-align:center;margin-top:14px"><button class="btn" id="bAway">Back to the nest</button></p>`;
