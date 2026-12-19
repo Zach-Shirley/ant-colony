@@ -860,7 +860,8 @@
     msg = bt(msg);
     const box = $('toasts');
     if (tq.some(q => q[0] === msg) || [...box.children].some(c => c.textContent === msg)) return;
-    tq.push([msg, cls]);
+    if (msg.startsWith('✓ ')) for (let k = tq.length - 1; k >= 0; k--) if (tq[k][0].startsWith('✓ ')) tq.splice(k, 1);   // only the latest goal news
+    tq.push([msg, cls, s ? s.time : 0]);
     if (tq.length > 5) { const k = tq.findIndex(q => q[1] !== 'warn'); tq.splice(k >= 0 ? k : 0, 1); }
     pumpToasts();
     const showSeal = !!(s.swarm || s.swarmWarned);
@@ -869,6 +870,8 @@
   }
   function pumpToasts() {
     const box = $('toasts'), now = performance.now();
+    // at 2x/4x the queue can fall behind the game: drop news that is stale (goals and achievements still show)
+    while (tq.length && tq[0][1] !== 'good' && s && s.time - tq[0][2] > 12) tq.shift();
     if (!tq.length || box.children.length >= 2 || now < tNext) return;
     const [msg, cls] = tq.shift();
     const el = document.createElement('div'); el.className = 'toast ' + (cls || ''); el.textContent = msg;
